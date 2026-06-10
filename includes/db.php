@@ -14,8 +14,9 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 function zoeaibot_tables() {
     global $wpdb;
     return array(
-        'chunks' => $wpdb->prefix . 'zoeaibot_chunks',
-        'leads'  => $wpdb->prefix . 'zoeaibot_leads',
+        'chunks'   => $wpdb->prefix . 'zoeaibot_chunks',
+        'leads'    => $wpdb->prefix . 'zoeaibot_leads',
+        'feedback' => $wpdb->prefix . 'zoeaibot_feedback',
     );
 }
 
@@ -60,8 +61,22 @@ function zoeaibot_install() {
         KEY email   (email)
     ) $charset_collate;";
 
+    $sql3 = "CREATE TABLE {$t['feedback']} (
+        id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+        session_id    VARCHAR(64)     NOT NULL DEFAULT '',
+        rating        TINYINT         NOT NULL DEFAULT 0,
+        question      TEXT            NULL,
+        answer        LONGTEXT        NULL,
+        page_url      TEXT            NULL,
+        created_at    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        KEY rating  (rating),
+        KEY created_at (created_at)
+    ) $charset_collate;";
+
     dbDelta( $sql1 );
     dbDelta( $sql2 );
+    dbDelta( $sql3 );
 
     // Seed defaults only on fresh install
     $defaults = array(

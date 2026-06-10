@@ -456,6 +456,13 @@ Please keep PHP code compatible with **7.4 through 8.3**, follow WordPress codin
 
 ## Changelog
 
+### 0.7.0
+- **Answer feedback** — visitors can rate each answer with 👍 / 👎 directly in the chat widget.
+- New **Feedback** admin page with satisfaction rate, helpful/not-helpful counts, and a "Needs attention" filter to surface answers people marked unhelpful.
+- New `wp_zoeaibot_feedback` table and `/wp-json/zoeaibot/v1/feedback` REST endpoint.
+- Stable per-conversation session ID added (used to group feedback; regenerated on "New chat").
+- Auto-upgrade routine creates new tables for existing installs without reactivation.
+
 ### 0.6.1
 - Rebranded to **Zoe AI Bot** (slug, functions, options, tables, REST namespace, CSS/JS, UI strings).
 - Backward-compatible `[zcs_ai_chatbot]` shortcode alias retained.

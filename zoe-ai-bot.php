@@ -3,7 +3,7 @@
  * Plugin Name: Zoe AI Bot
  * Plugin URI:  https://github.com/zionclouds/zoe-ai-bot
  * Description: AI-powered Q&A chatbot for WordPress. Indexes your site content with RAG (semantic search), answers visitor questions using Google Gemini, and captures leads — with a fast, soft-modern chat widget.
- * Version:     0.6.1
+ * Version:     0.7.0
  * Author:      Zionai
  * Author URI:  https://zionclouds.com
  * License:     GPLv2 or later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'ZOEAIBOT_VERSION',    '0.6.1' );
+define( 'ZOEAIBOT_VERSION',    '0.7.0' );
 define( 'ZOEAIBOT_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ZOEAIBOT_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -29,7 +29,23 @@ register_activation_hook( __FILE__, 'zoeaibot_install' );
 
 // ─── Options migration (runs once per version) ───────────────────────────────
 
+add_action( 'plugins_loaded', 'zoeaibot_maybe_upgrade_db', 4 );
 add_action( 'plugins_loaded', 'zoeaibot_maybe_migrate_options', 5 );
+
+/**
+ * Run table creation/upgrade when the stored DB version is behind.
+ * Lets existing installs gain new tables (e.g. feedback) without
+ * deactivating and reactivating the plugin.
+ */
+function zoeaibot_maybe_upgrade_db() {
+    $installed = get_option( 'zoeaibot_db_version', '' );
+    if ( $installed !== ZOEAIBOT_VERSION ) {
+        if ( function_exists( 'zoeaibot_install' ) ) {
+            zoeaibot_install();
+        }
+        update_option( 'zoeaibot_db_version', ZOEAIBOT_VERSION );
+    }
+}
 
 function zoeaibot_maybe_migrate_options() {
     $opts = get_option( 'zoeaibot_options', array() );

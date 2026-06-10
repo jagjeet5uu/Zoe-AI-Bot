@@ -99,6 +99,11 @@ add_action( 'rest_api_init', function () {
         'permission_callback' => '__return_true',
         'callback'            => 'zoeaibot_rest_lead',
     ) );
+    register_rest_route( 'zoeaibot/v1', '/feedback', array(
+        'methods'             => 'POST',
+        'permission_callback' => '__return_true',
+        'callback'            => 'zoeaibot_rest_feedback',
+    ) );
 } );
 
 /**
@@ -366,4 +371,62 @@ function zoeaibot_rest_lead( WP_REST_Request $req ) {
     }
 
     return array( 'ok' => true, 'magnet_url' => $magnet );
+}
+
+/**
+ * POST /wp-json/zoeaibot/v1/feedback
+ * Records a thumbs-up / thumbs-down rating on an answer.
+ *
+ * @param WP_REST_Request $req
+ * @return array|WP_Error
+ */
+function zoeaibot_rest_feedback( WP_REST_Request $req ) {
+    if ( ! zoeaibot_origin_ok() ) {
+        return new WP_Error( 'zoeaibot_bad_origin', 'Invalid origin.', array( 'status' => 403 ) );
+    }
+
+    $opts  = get_option( 'zoeaibot_options', array() );
+    $limit = isset( $opts['rate_limit_per_hour'] ) ? (int) $opts['rate_limit_per_hour'] : 60;
+    $ip    = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
+
+    // Feedback is cheap; allow a higher ceiling than chat.
+    if ( ! zoeaibot_rate_limit_ok( 'fb_' . $ip, max( $limit, 120 ) ) ) {
+        return new WP_Error( 'zoeaibot_rate_limited', 'Too many requests.', array( 'status' => 429 ) );
+    }
+
+    $body       = $req->get_json_params();
+    $rating_raw = isset( $body['rating'] ) ? (int) $body['rating'] : 0;
+    $rating     = ( $rating_raw > 0 ) ? 1 : ( ( $rating_raw < 0 ) ? -1 : 0 );
+
+    if ( $rating === 0 ) {
+        return new WP_Error( 'zoeaibot_bad_rating', 'Rating must be +1 or -1.', array( 'status' => 400 ) );
+    }
+
+    $session  = isset( $body['session_id'] ) ? sanitize_text_field( $body['session_id'] ) : '';
+    $question = isset( $body['question'] )   ? sanitize_textarea_field( $body['question'] ) : '';
+    $answer   = isset( $body['answer'] )     ? sanitize_textarea_field( $body['answer'] )   : '';
+    $page_url = isset( $body['page_url'] )   ? esc_url_raw( $body['page_url'] ) : '';
+
+    // Trim to keep rows lean.
+    if ( function_exists( 'mb_substr' ) ) {
+        $question = mb_substr( $question, 0, 1000 );
+        $answer   = mb_substr( $answer,   0, 4000 );
+    }
+
+    global $wpdb;
+    $t = zoeaibot_tables();
+
+    $wpdb->insert( $t['feedback'], array(
+        'session_id' => $session,
+        'rating'     => $rating,
+        'question'   => $question,
+        'answer'     => $answer,
+        'page_url'   => $page_url,
+    ), array( '%s', '%d', '%s', '%s', '%s' ) );
+
+    if ( $wpdb->last_error ) {
+        return new WP_Error( 'zoeaibot_fb_save_failed', 'Could not save feedback.', array( 'status' => 500 ) );
+    }
+
+    return array( 'ok' => true );
 }

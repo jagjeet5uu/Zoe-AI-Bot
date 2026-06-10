@@ -25,7 +25,11 @@
   var MAX_HISTORY = 30;
   var TTL_MS      = 7 * 24 * 60 * 60 * 1000;
 
-  var state = { history: [], leadShown: false, suggestionsHidden: false };
+  var state = { history: [], leadShown: false, suggestionsHidden: false, sessionId: "" };
+
+  function makeSessionId() {
+    return "s_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
 
   // ── State persistence (debounced) ────────────────────────────────────────
   var saveTimer = null;
@@ -49,6 +53,7 @@
           history: state.history.slice(-MAX_HISTORY),
           leadShown: state.leadShown,
           suggestionsHidden: state.suggestionsHidden,
+          sessionId: state.sessionId,
           ts: Date.now()
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -64,7 +69,9 @@
     if (Array.isArray(restored.history)) state.history = restored.history;
     if (typeof restored.leadShown === "boolean") state.leadShown = restored.leadShown;
     if (typeof restored.suggestionsHidden === "boolean") state.suggestionsHidden = restored.suggestionsHidden;
+    if (typeof restored.sessionId === "string" && restored.sessionId) state.sessionId = restored.sessionId;
   }
+  if (!state.sessionId) state.sessionId = makeSessionId();
 
   var welcomeText = "Hi! I can help you with questions about " + brand + ". What would you like to know?";
 
@@ -182,7 +189,7 @@
       body.appendChild(suggestionsWrap);
     }
 
-    function renderMessage(role, text, animate) {
+    function renderMessage(role, text, animate, question) {
       var msg = el("div", { class: "zoeaibot-msg " + role });
       var rowKids = [];
       if (role === "assistant") rowKids.push(el("div", { class: "zoeaibot-av" }, [avatarEl()]));
@@ -191,11 +198,56 @@
       msg.appendChild(el("div", { class: "zoeaibot-row" }, rowKids));
       body.appendChild(msg);
 
-      if (animate && !REDUCED_MOTION) revealText(bubble, text);
-      else bubble.textContent = text;
+      function afterRender() {
+        if (role === "assistant" && question) attachFeedback(msg, question, text);
+        scrollToBottom();
+      }
+
+      if (animate && !REDUCED_MOTION) revealText(bubble, text, afterRender);
+      else { bubble.textContent = text; afterRender(); }
 
       scrollToBottom();
       return bubble;
+    }
+
+    // Build a 👍/👎 row under an assistant answer.
+    function attachFeedback(msgEl, question, answer) {
+      var wrap = el("div", { class: "zoeaibot-fb" });
+      var up   = el("button", { class: "zoeaibot-fb-btn", type: "button", title: "Helpful", "aria-label": "Helpful" }, [thumbGlyph(false)]);
+      var down = el("button", { class: "zoeaibot-fb-btn", type: "button", title: "Not helpful", "aria-label": "Not helpful" }, [thumbGlyph(true)]);
+      var note = el("span", { class: "zoeaibot-fb-note" });
+
+      function vote(rating, btn) {
+        if (wrap.getAttribute("data-done")) return;
+        wrap.setAttribute("data-done", "1");
+        btn.classList.add("active");
+        up.disabled = true; down.disabled = true;
+        note.textContent = "Thanks for the feedback!";
+        sendFeedback(rating, question, answer);
+      }
+      up.addEventListener("click", function () { vote(1, up); });
+      down.addEventListener("click", function () { vote(-1, down); });
+
+      wrap.appendChild(up);
+      wrap.appendChild(down);
+      wrap.appendChild(note);
+      msgEl.appendChild(wrap);
+    }
+
+    function sendFeedback(rating, question, answer) {
+      try {
+        fetch(restBase + "/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            rating: rating,
+            question: question,
+            answer: answer,
+            session_id: state.sessionId,
+            page_url: window.location.href
+          })
+        }).catch(function () {});
+      } catch (e) {}
     }
 
     if (state.history.length) {
@@ -229,16 +281,17 @@
     resetBtn.addEventListener("click", function () {
       while (body.firstChild) body.removeChild(body.firstChild);
       state.history = []; state.leadShown = false; state.suggestionsHidden = false;
+      state.sessionId = makeSessionId();
       clearState();
       renderMessage("assistant", welcomeText, false);
       renderSuggestions();
     });
 
     // ── Messaging ──
-    function addMsg(role, text, animate) {
+    function addMsg(role, text, animate, question) {
       state.history.push({ role: role, content: text });
       saveState();
-      return renderMessage(role, text, animate);
+      return renderMessage(role, text, animate, question);
     }
 
     function addTyping() {
@@ -259,14 +312,14 @@
     }
 
     // Word-chunked reveal — ~3x faster than per-char, frame-batched
-    function revealText(node, text) {
+    function revealText(node, text, onDone) {
       var str = String(text || "");
       var words = str.split(/(\s+)/); // keep whitespace tokens
       var i = 0;
       var perFrame = 2; // words per frame
       node.textContent = "";
       function step() {
-        if (i >= words.length) { scrollToBottom(); return; }
+        if (i >= words.length) { scrollToBottom(); if (typeof onDone === "function") onDone(); return; }
         var chunk = "";
         for (var n = 0; n < perFrame && i < words.length; n++, i++) chunk += words[i];
         node.appendChild(document.createTextNode(chunk));
@@ -361,6 +414,7 @@
         body: JSON.stringify({
           message: text,
           history: state.history.slice(0, -1),
+          session_id: state.sessionId,
           page_url: window.location.href
         })
       })
@@ -368,8 +422,9 @@
       .then(function (res) {
         removeTyping();
         if (!res.ok) { addMsg("assistant", (res.j && res.j.message) || "Something went wrong. Please try again.", false); return; }
-        // Cached answers appear instantly (no reveal animation)
-        addMsg("assistant", res.j.answer || "…", !res.j.cached);
+        // Cached answers appear instantly (no reveal animation).
+        // Pass the originating question so feedback buttons attach to this answer.
+        addMsg("assistant", res.j.answer || "…", !res.j.cached, text);
         if (res.j.show_lead && !state.leadShown) setTimeout(addLeadForm, 350);
       })
       .catch(function () {
@@ -408,6 +463,13 @@
   function refreshGlyph() { return svg('<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>'); }
   function sendGlyph()    { return svg('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>'); }
   function checkGlyph()   { return svg('<polyline points="20 6 9 17 4 12"/>'); }
+  function thumbGlyph(down) {
+    var up = '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/>';
+    var s = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"' + (down ? ' style="transform:rotate(180deg)"' : '') + '>' + up + "</svg>";
+    var w = el("span", { class: "zoeaibot-glyph" });
+    w.innerHTML = s;
+    return w;
+  }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ensureUI);
   else ensureUI();

@@ -28,6 +28,14 @@ function zoeaibot_register_menu() {
         'zoeaibot-leads',
         'zoeaibot_admin_leads_page'
     );
+    add_submenu_page(
+        'zoeaibot',
+        'Feedback',
+        'Feedback',
+        'manage_options',
+        'zoeaibot-feedback',
+        'zoeaibot_admin_feedback_page'
+    );
 }
 
 // ─── Settings registration ────────────────────────────────────────────────────
@@ -545,6 +553,81 @@ function zoeaibot_admin_leads_page() {
         }
         echo '</details></td>';
         echo '<td><a class="button button-small" href="' . esc_url( $del_url ) . '" onclick="return confirm(\'Delete this lead?\');">Delete</a></td>';
+        echo '</tr>';
+    }
+
+    echo '</tbody></table></div>';
+}
+
+// ─── Feedback page ────────────────────────────────────────────────────────────
+
+function zoeaibot_admin_feedback_page() {
+    if ( ! current_user_can( 'manage_options' ) ) return;
+
+    global $wpdb;
+    $t = zoeaibot_tables();
+
+    $total = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['feedback']}" );
+    $up    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['feedback']} WHERE rating = 1" );
+    $down  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['feedback']} WHERE rating = -1" );
+    $rate  = $total > 0 ? round( ( $up / $total ) * 100 ) : 0;
+
+    echo '<div class="wrap"><h1>Chatbot Feedback</h1>';
+    echo '<p>How visitors rated the bot\'s answers. Use the thumbs-down items to find content gaps.</p>';
+
+    // Summary cards
+    echo '<div style="display:flex;gap:14px;flex-wrap:wrap;margin:16px 0 22px;">';
+    $cards = array(
+        array( 'Total ratings', number_format( $total ), '#2271b1' ),
+        array( 'Helpful 👍',    number_format( $up ),    '#1a9d54' ),
+        array( 'Not helpful 👎', number_format( $down ), '#d63638' ),
+        array( 'Satisfaction',  $rate . '%',             '#6366f1' ),
+    );
+    foreach ( $cards as $c ) {
+        echo '<div style="flex:1;min-width:150px;background:#fff;border:1px solid #dcdcde;border-left:4px solid ' . esc_attr( $c[2] ) . ';border-radius:8px;padding:14px 16px;">';
+        echo '<div style="font-size:12px;color:#646970;text-transform:uppercase;letter-spacing:.04em;">' . esc_html( $c[0] ) . '</div>';
+        echo '<div style="font-size:26px;font-weight:700;margin-top:4px;color:#1d2327;">' . esc_html( $c[1] ) . '</div>';
+        echo '</div>';
+    }
+    echo '</div>';
+
+    if ( $total === 0 ) {
+        echo '<div class="notice notice-info"><p>No feedback yet. Once visitors rate answers with 👍 / 👎, results appear here.</p></div></div>';
+        return;
+    }
+
+    // Filter: all / down only
+    $show = isset( $_GET['show'] ) ? sanitize_text_field( wp_unslash( $_GET['show'] ) ) : 'all';
+    $base = admin_url( 'admin.php?page=zoeaibot-feedback' );
+    echo '<p>';
+    echo '<a class="button ' . ( $show !== 'down' ? 'button-primary' : '' ) . '" href="' . esc_url( $base ) . '">All</a> ';
+    echo '<a class="button ' . ( $show === 'down' ? 'button-primary' : '' ) . '" href="' . esc_url( add_query_arg( 'show', 'down', $base ) ) . '">Needs attention (👎)</a>';
+    echo '</p>';
+
+    $where = ( $show === 'down' ) ? 'WHERE rating = -1' : '';
+    // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+    $rows = $wpdb->get_results( "SELECT rating, question, answer, page_url, created_at FROM {$t['feedback']} {$where} ORDER BY id DESC LIMIT 200", ARRAY_A );
+
+    echo '<table class="widefat fixed striped"><thead><tr>';
+    echo '<th style="width:140px;">Date</th>';
+    echo '<th style="width:70px;">Rating</th>';
+    echo '<th>Question</th>';
+    echo '<th>Answer</th>';
+    echo '</tr></thead><tbody>';
+
+    foreach ( $rows as $r ) {
+        $badge = ( (int) $r['rating'] === 1 )
+            ? '<span style="color:#1a9d54;font-weight:600;">👍</span>'
+            : '<span style="color:#d63638;font-weight:600;">👎</span>';
+        echo '<tr>';
+        echo '<td>' . esc_html( $r['created_at'] ) . '</td>';
+        echo '<td>' . $badge . '</td>';
+        echo '<td>' . esc_html( $r['question'] ) . '</td>';
+        echo '<td><details><summary style="cursor:pointer;">View</summary><div style="margin-top:6px;white-space:pre-wrap;">' . esc_html( $r['answer'] ) . '</div>';
+        if ( $r['page_url'] ) {
+            echo '<p style="margin-top:6px;"><a href="' . esc_url( $r['page_url'] ) . '" target="_blank" rel="noopener noreferrer">' . esc_html( $r['page_url'] ) . '</a></p>';
+        }
+        echo '</details></td>';
         echo '</tr>';
     }
 

@@ -313,3 +313,26 @@ body.zoeaibot-lock { overflow: hidden !important; }
   }
   .zoeaibot-panel { transition: opacity .1s ease; transform: none; }
 }
+
+/* ── Feedback (thumbs up/down) ─────────────────────────────────────────── */
+.zoeaibot-fb {
+  display: flex; align-items: center; gap: 6px;
+  margin: 4px 0 2px 39px;   /* align under bubble, past the avatar */
+  animation: zoeaibot-in .26s ease;
+}
+.zoeaibot-fb-btn {
+  width: 28px; height: 28px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--z-border);
+  background: var(--z-panel);
+  color: var(--z-text-soft);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease, transform .1s ease;
+  padding: 0;
+}
+.zoeaibot-fb-btn:hover:not(:disabled) { background: var(--z-accent-soft); color: var(--z-accent); border-color: var(--z-accent); }
+.zoeaibot-fb-btn:active:not(:disabled) { transform: scale(.9); }
+.zoeaibot-fb-btn:disabled { cursor: default; opacity: .55; }
+.zoeaibot-fb-btn.active { background: var(--z-accent-soft); color: var(--z-accent); border-color: var(--z-accent); opacity: 1; }
+.zoeaibot-fb-note { font-size: 12px; color: var(--z-text-soft); margin-left: 4px; }

@@ -1,9 +1,15 @@
 === Zoe AI Bot ===
-Version: 0.6.1
+Version: 0.7.0
 Requires PHP: 7.4
 Tested up to PHP: 8.3
 
 == Changelog ==
+
+= 0.7.0 =
+* Answer feedback: 👍 / 👎 rating buttons under each bot answer.
+* New Feedback admin page (satisfaction rate, counts, needs-attention filter).
+* New feedback table + /feedback REST endpoint; per-session id for grouping.
+* Auto-upgrade creates new tables on existing installs without reactivation.
 
 = 0.6.1 =
 * Rebranded to Zoe AI Bot (slug, functions, options, tables, REST namespace, CSS/JS, UI strings).
