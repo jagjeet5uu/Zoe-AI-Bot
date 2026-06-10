@@ -1,0 +1,44 @@
+=== Zoe AI Bot ===
+Version: 0.6.1
+Requires PHP: 7.4
+Tested up to PHP: 8.3
+
+== Changelog ==
+
+= 0.6.1 =
+* Rebranded to Zoe AI Bot (slug, functions, options, tables, REST namespace, CSS/JS, UI strings).
+* Backward-compatible [zcs_ai_chatbot] shortcode alias retained.
+* Full plugin header metadata added (URI, text domain, license URI).
+
+= 0.6.0 — Performance + UX overhaul =
+SPEED
+* Query-embedding cache (transient, 12h): repeated/similar questions skip the
+  Gemini embedding round-trip entirely.
+* Full-answer cache (transient, 6h) for standalone questions. Cached answers
+  return in one round-trip and render instantly (no reveal animation).
+* Cache auto-invalidates on every re-index via an index-generation counter
+  (zoeaibot_index_gen) baked into the cache key — no stale answers after content
+  changes.
+* New "Response cache" toggle in settings (on by default).
+* Reveal animation is now word-chunked + frame-batched (~3x faster than the old
+  12ms/char typewriter) and fully skipped for cached answers.
+
+UI / UX (soft-modern rebuild)
+* New rounded, friendly design with gradient accent, animated online status,
+  and spring-eased open/close.
+* Auto-growing multiline input; send button disables when empty; Enter to send,
+  Shift+Enter for newline.
+* Suggestion chips, inline lead form with success state, crisp inline SVG icons.
+* Mobile: bottom sheet that slides up full-width with safe-area insets;
+  16px inputs to prevent iOS zoom.
+* Accessibility: prefers-reduced-motion respected (animations + reveal disabled),
+  ARIA dialog/labels, visible focus rings.
+
+PERF HYGIENE
+* localStorage writes debounced (250ms) instead of on every message.
+* Autoscroll batched with requestAnimationFrame (no layout thrash).
+* No per-character DOM writes.
+
+= 0.5.0 =
+* PHP 7.4–8.x compatibility pass; bug fixes (brand_name in prompt, hiring-intent
+  context check, merged option migrations, named hook callbacks).

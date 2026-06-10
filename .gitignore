@@ -1,0 +1,21 @@
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.idea/
+.vscode/
+*.sublime-*
+
+# Logs
+*.log
+
+# Dependencies (if ever added)
+node_modules/
+vendor/
+
+# Build artifacts
+*.zip
+
+# Local env
+.env
