@@ -130,11 +130,11 @@ function zoeaibot_handle_index_action() {
     $res = zoeaibot_index_selected_content();
 
     if ( is_wp_error( $res ) ) {
-        wp_safe_redirect( admin_url( 'admin.php?page=zoeaibot&zoeaibot_err=' . rawurlencode( $res->get_error_message() ) ) );
+        wp_safe_redirect( admin_url( 'admin.php?page=zoeaibot&tab=index&zoeaibot_err=' . rawurlencode( $res->get_error_message() ) ) );
         exit;
     }
 
-    wp_safe_redirect( admin_url( 'admin.php?page=zoeaibot&zoeaibot_ok=' . rawurlencode( 'Indexed: ' . (int) $res['chunks'] . ' chunks from ' . (int) $res['indexed_posts'] . ' pages.' ) ) );
+    wp_safe_redirect( admin_url( 'admin.php?page=zoeaibot&tab=index&zoeaibot_ok=' . rawurlencode( 'Indexed: ' . (int) $res['chunks'] . ' chunks from ' . (int) $res['indexed_posts'] . ' pages.' ) ) );
     exit;
 }
 
@@ -254,41 +254,64 @@ function zoeaibot_admin_page() {
     $err = isset( $_GET['zoeaibot_err'] ) ? sanitize_text_field( wp_unslash( $_GET['zoeaibot_err'] ) ) : '';
     $ok  = isset( $_GET['zoeaibot_ok'] )  ? sanitize_text_field( wp_unslash( $_GET['zoeaibot_ok'] ) )  : '';
 
-    echo '<div class="wrap"><h1>Zoe AI Bot <span style="font-size:13px;font-weight:400;opacity:.6">v' . esc_html( ZOEAIBOT_VERSION ) . '</span></h1>';
+    // Active tab — default to 'settings', switch to 'index' on index-related notices
+    $active = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'settings';
+    if ( $ok && ( strpos( $ok, 'chunk' ) !== false || strpos( $ok, 'ndex' ) !== false ) ) {
+        $active = 'index';
+    }
+    if ( ! in_array( $active, array( 'settings', 'index' ), true ) ) {
+        $active = 'settings';
+    }
 
+    $base         = admin_url( 'admin.php?page=zoeaibot' );
+    $tab_settings = add_query_arg( 'tab', 'settings', $base );
+    $tab_index    = add_query_arg( 'tab', 'index',    $base );
+
+    echo '<div class="wrap">';
+    echo '<h1 style="margin-bottom:6px;">Zoe AI Bot <span style="font-size:13px;font-weight:400;opacity:.55">v' . esc_html( ZOEAIBOT_VERSION ) . '</span></h1>';
+
+    // Tab nav
+    echo '<nav class="nav-tab-wrapper" style="margin-bottom:0;">';
+    echo '<a href="' . esc_url( $tab_settings ) . '" class="nav-tab' . ( $active === 'settings' ? ' nav-tab-active' : '' ) . '">⚙️ Settings</a>';
+    echo '<a href="' . esc_url( $tab_index )    . '" class="nav-tab' . ( $active === 'index'    ? ' nav-tab-active' : '' ) . '">📄 Index Pages</a>';
+    echo '</nav>';
+
+    // Notices (shown in both tabs)
+    echo '<div style="margin-top:14px;">';
     if ( $err ) echo '<div class="notice notice-error is-dismissible"><p>' . esc_html( $err ) . '</p></div>';
     if ( $ok )  echo '<div class="notice notice-success is-dismissible"><p>' . esc_html( $ok ) . '</p></div>';
+    echo '</div>';
 
-    echo '<p><strong>API Key:</strong> For best security, define <code>ZOE_GEMINI_API_KEY</code> in <code>wp-config.php</code>.</p>';
+    // ══════════════════════════════════════════════════════════════
+    // TAB 1 — SETTINGS
+    // ══════════════════════════════════════════════════════════════
+    if ( $active === 'settings' ) :
 
-    // ── Settings form ──
-    echo '<form method="post" action="options.php">';
+    echo '<form method="post" action="options.php" style="margin-top:16px;">';
     settings_fields( 'zoeaibot_settings' );
     echo '<table class="form-table" role="presentation">';
 
-    // Auto embed
-    echo '<tr><th scope="row">Auto embed widget</th><td>';
+    // ── Widget ──────────────────────────────────────────────────────────────
+    echo '<tr><th colspan="2" style="padding-bottom:4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#646970;border-bottom:1px solid #dcdcde;">Widget</th></tr>';
+
+    echo '<tr><th scope="row">Auto embed</th><td>';
     echo '<label><input type="checkbox" name="zoeaibot_options[auto_embed]" value="1" ' . checked( 1, (int) ( isset( $opts['auto_embed'] ) ? $opts['auto_embed'] : 1 ), false ) . '> Enable site-wide</label>';
-    echo '<p class="description">If disabled, use shortcode <code>[zoe_ai_bot]</code>.</p>';
+    echo '<p class="description">If disabled, place the widget manually with <code>[zoe_ai_bot]</code>.</p>';
     echo '</td></tr>';
 
-    // Brand name
     echo '<tr><th scope="row">Brand name</th><td>';
     echo '<input type="text" class="regular-text" name="zoeaibot_options[brand_name]" value="' . esc_attr( isset( $opts['brand_name'] ) ? $opts['brand_name'] : 'Zionai' ) . '">';
-    echo '<p class="description">Shown in the chat widget header and used in AI responses.</p>';
+    echo '<p class="description">Shown in the widget header and AI responses.</p>';
     echo '</td></tr>';
 
-    // Brand logo URL
     echo '<tr><th scope="row">Brand logo URL</th><td>';
     echo '<input type="url" class="large-text" name="zoeaibot_options[brand_logo_url]" value="' . esc_attr( isset( $opts['brand_logo_url'] ) ? $opts['brand_logo_url'] : '' ) . '">';
     echo '</td></tr>';
 
-    // Chat icon URL
     echo '<tr><th scope="row">Chat button icon URL</th><td>';
     echo '<input type="url" class="large-text" name="zoeaibot_options[chat_icon_url]" value="' . esc_attr( isset( $opts['chat_icon_url'] ) ? $opts['chat_icon_url'] : '' ) . '">';
     echo '</td></tr>';
 
-    // Theme
     $theme = isset( $opts['theme'] ) ? $opts['theme'] : 'light';
     echo '<tr><th scope="row">Theme</th><td>';
     echo '<select name="zoeaibot_options[theme]">';
@@ -297,157 +320,159 @@ function zoeaibot_admin_page() {
     echo '</select>';
     echo '</td></tr>';
 
-    // Answer model
-    echo '<tr><th scope="row">Answer model</th><td>';
-    echo '<input type="text" class="regular-text" name="zoeaibot_options[answer_model]" value="' . esc_attr( isset( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-2.5-flash' ) . '">';
-    echo '<p class="description">e.g. <code>gemini-2.5-flash</code>, <code>gemini-2.5-pro</code></p>';
+    // ── AI Model ─────────────────────────────────────────────────────────────
+    echo '<tr><th colspan="2" style="padding-top:18px;padding-bottom:4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#646970;border-bottom:1px solid #dcdcde;">AI Model</th></tr>';
+
+    // API Key
+    $has_const   = defined( 'ZOE_GEMINI_API_KEY' ) && ZOE_GEMINI_API_KEY;
+    $current_key = zoeaibot_get_api_key();
+    $masked      = $current_key ? zoeaibot_mask_key( $current_key ) : '';
+
+    echo '<tr><th scope="row">Gemini API Key</th><td>';
+    if ( $has_const ) {
+        echo '<p style="margin:0;padding:7px 10px;background:#f0fdf4;border:1px solid #86efac;border-radius:6px;color:#166534;font-size:13px;">✅ Loaded from <code>wp-config.php</code> — no need to enter here.</p>';
+    } elseif ( $masked ) {
+        echo '<p style="margin:0 0 8px;font-size:13px;color:#3c434a;">Current key: <code style="background:#f6f7f7;padding:2px 7px;border-radius:4px;">' . esc_html( $masked ) . '</code></p>';
+        echo '<p style="margin:0 0 8px;font-size:12px;color:#646970;">Leave blank to keep the current key, or enter a new one to replace it.</p>';
+    }
+    echo '<input type="password" class="regular-text" name="zoeaibot_options[api_key_raw]" value="" autocomplete="new-password" placeholder="' . ( $masked ? 'Enter new key to replace' : 'Paste your Gemini API key' ) . '">';
+    echo '<p class="description">Free key at <a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>. Stored encrypted. Prefer <code>define(\'ZOE_GEMINI_API_KEY\',\'...\')</code> in wp-config.php.</p>';
     echo '</td></tr>';
 
-    // Embedding model
+    echo '<tr><th scope="row">Answer model</th><td>';
+    echo '<input type="text" class="regular-text" name="zoeaibot_options[answer_model]" value="' . esc_attr( isset( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-3.1-flash-lite' ) . '">';
+    echo '<p class="description">Recommended: <code>gemini-3.1-flash-lite</code> (cheapest). Also: <code>gemini-2.5-flash</code>, <code>gemini-3.5-flash</code>.</p>';
+    echo '</td></tr>';
+
     echo '<tr><th scope="row">Embedding model</th><td>';
     echo '<input type="text" class="regular-text" name="zoeaibot_options[embed_model]" value="' . esc_attr( isset( $opts['embed_model'] ) ? $opts['embed_model'] : 'gemini-embedding-001' ) . '">';
     echo '</td></tr>';
 
-    // Top-K
     echo '<tr><th scope="row">Retrieval top-K</th><td>';
     echo '<input type="number" min="1" max="15" name="zoeaibot_options[top_k]" value="' . esc_attr( isset( $opts['top_k'] ) ? $opts['top_k'] : 8 ) . '">';
+    echo '<p class="description">Number of content chunks retrieved per question.</p>';
     echo '</td></tr>';
 
-    // Similarity threshold
     echo '<tr><th scope="row">Similarity threshold</th><td>';
     echo '<input type="number" step="0.01" min="0" max="1" name="zoeaibot_options[similarity_threshold]" value="' . esc_attr( isset( $opts['similarity_threshold'] ) ? $opts['similarity_threshold'] : 0.62 ) . '">';
-    echo '<p class="description">Raise to get stricter (fewer but more relevant) results.</p>';
+    echo '<p class="description">Raise for stricter, more precise matches.</p>';
     echo '</td></tr>';
 
-    // Max tokens
     echo '<tr><th scope="row">Max output tokens</th><td>';
     echo '<input type="number" min="64" max="2000" name="zoeaibot_options[max_output_tokens]" value="' . esc_attr( isset( $opts['max_output_tokens'] ) ? $opts['max_output_tokens'] : 650 ) . '">';
     echo '</td></tr>';
 
-    // Rate limit
+    // ── Performance ──────────────────────────────────────────────────────────
+    echo '<tr><th colspan="2" style="padding-top:18px;padding-bottom:4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#646970;border-bottom:1px solid #dcdcde;">Performance & Security</th></tr>';
+
     echo '<tr><th scope="row">Rate limit (per IP / hour)</th><td>';
     echo '<input type="number" min="10" max="600" name="zoeaibot_options[rate_limit_per_hour]" value="' . esc_attr( isset( $opts['rate_limit_per_hour'] ) ? $opts['rate_limit_per_hour'] : 60 ) . '">';
     echo '</td></tr>';
 
-    // Response cache
     $cache_on = ! isset( $opts['enable_cache'] ) || ! empty( $opts['enable_cache'] );
     echo '<tr><th scope="row">Response cache</th><td>';
     echo '<label><input type="checkbox" name="zoeaibot_options[enable_cache]" value="1" ' . checked( true, $cache_on, false ) . '> Cache answers &amp; query embeddings</label>';
-    echo '<p class="description">Speeds up repeated questions and cuts API cost. Auto-clears when you re-index.</p>';
+    echo '<p class="description">Speeds up repeat questions, cuts API cost. Auto-clears on re-index.</p>';
     echo '</td></tr>';
 
-    // Cron schedule
+    // ── Auto Re-index ────────────────────────────────────────────────────────
+    echo '<tr><th colspan="2" style="padding-top:18px;padding-bottom:4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#646970;border-bottom:1px solid #dcdcde;">Auto Re-index</th></tr>';
+
     $v = isset( $opts['auto_reindex_schedule'] ) ? $opts['auto_reindex_schedule'] : 'daily';
-    echo '<tr><th scope="row">Auto re-index schedule</th><td>';
+    echo '<tr><th scope="row">Schedule</th><td>';
     echo '<select name="zoeaibot_options[auto_reindex_schedule]">';
     echo '<option value="off"'    . selected( $v, 'off',    false ) . '>Off (manual only)</option>';
     echo '<option value="daily"'  . selected( $v, 'daily',  false ) . '>Daily</option>';
     echo '<option value="weekly"' . selected( $v, 'weekly', false ) . '>Weekly</option>';
     echo '</select>';
-    echo '<p class="description">Uses WP-Cron. Requires real traffic or a server cron to trigger.</p>';
+    echo '<p class="description">Uses WP-Cron. Needs real site traffic (or a server cron) to fire.</p>';
     echo '</td></tr>';
 
-    echo '<tr><th scope="row">Auto re-index time (IST)</th><td>';
+    echo '<tr><th scope="row">Time (IST)</th><td>';
     echo '<input type="text" class="regular-text" name="zoeaibot_options[auto_reindex_time]" value="' . esc_attr( isset( $opts['auto_reindex_time'] ) ? $opts['auto_reindex_time'] : '16:00' ) . '" placeholder="16:00">';
-    echo '<p class="description">24h format, IST. e.g. <code>16:00</code></p>';
+    echo '<p class="description">24h format, e.g. <code>16:00</code></p>';
     echo '</td></tr>';
 
-    // Last cron run status
     $lr = isset( $opts['last_auto_index_run'] )     ? $opts['last_auto_index_run']     : '';
     $ls = isset( $opts['last_auto_index_status'] )  ? $opts['last_auto_index_status']  : '';
     $lm = isset( $opts['last_auto_index_message'] ) ? $opts['last_auto_index_message'] : '';
-    echo '<tr><th scope="row">Last auto re-index</th><td>';
+    echo '<tr><th scope="row">Last run</th><td>';
     echo '<strong>' . ( $lr ? esc_html( $lr ) : '&mdash;' ) . '</strong>';
     if ( $ls ) echo ' <span style="opacity:.7">(' . esc_html( $ls ) . ')</span>';
-    if ( $lm ) echo '<div style="margin-top:5px;max-width:700px;white-space:normal;">' . esc_html( $lm ) . '</div>';
+    if ( $lm ) echo '<div style="margin-top:5px;max-width:700px;">' . esc_html( $lm ) . '</div>';
     echo '</td></tr>';
 
-    // Lead CTA
+    // ── Lead Capture ─────────────────────────────────────────────────────────
+    echo '<tr><th colspan="2" style="padding-top:18px;padding-bottom:4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#646970;border-bottom:1px solid #dcdcde;">Lead Capture</th></tr>';
+
     echo '<tr><th scope="row">Lead CTA text</th><td>';
     echo '<input type="text" class="large-text" name="zoeaibot_options[lead_cta_text]" value="' . esc_attr( isset( $opts['lead_cta_text'] ) ? $opts['lead_cta_text'] : '' ) . '">';
     echo '</td></tr>';
 
-    // Lead notify email
-    echo '<tr><th scope="row">Lead notification email</th><td>';
+    echo '<tr><th scope="row">Notification email</th><td>';
     echo '<input type="email" class="regular-text" name="zoeaibot_options[lead_notify_email]" value="' . esc_attr( isset( $opts['lead_notify_email'] ) ? $opts['lead_notify_email'] : get_option( 'admin_email' ) ) . '">';
     echo '</td></tr>';
 
-    // Lead magnet URL
     echo '<tr><th scope="row">Lead magnet URL</th><td>';
     echo '<input type="url" class="large-text" name="zoeaibot_options[lead_magnet_url]" value="' . esc_attr( isset( $opts['lead_magnet_url'] ) ? $opts['lead_magnet_url'] : '' ) . '">';
-    echo '<p class="description">If set, this URL is emailed to the user after they submit the lead form.</p>';
-    echo '</td></tr>';
-
-    // API Key — show masked value or wp-config status; input for new key
-    $has_const    = defined( 'ZOE_GEMINI_API_KEY' ) && ZOE_GEMINI_API_KEY;
-    $current_key  = zoeaibot_get_api_key();
-    $masked       = $current_key ? zoeaibot_mask_key( $current_key ) : '';
-
-    echo '<tr><th scope="row">Gemini API Key</th><td>';
-    if ( $has_const ) {
-        echo '<p style="margin:0;padding:7px 10px;background:#f0fdf4;border:1px solid #86efac;border-radius:6px;color:#166534;font-size:13px;">✅ Loaded from <code>wp-config.php</code> (most secure — no need to enter here).</p>';
-    } elseif ( $masked ) {
-        echo '<p style="margin:0 0 8px;font-size:13px;color:#3c434a;">Current key: <code style="background:#f6f7f7;padding:2px 7px;border-radius:4px;">' . esc_html( $masked ) . '</code></p>';
-        echo '<p style="margin:0 0 8px;font-size:12px;color:#646970;">To replace it, enter a new key below. Leave blank to keep the current key.</p>';
-    }
-    echo '<input type="password" class="regular-text" name="zoeaibot_options[api_key_raw]" value="" autocomplete="new-password" placeholder="' . ( $masked ? 'Enter new key to replace' : 'Paste your Gemini API key' ) . '">';
-    echo '<p class="description">Get your free key at <a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>. Stored encrypted in the database. For maximum security, define <code>ZOE_GEMINI_API_KEY</code> in <code>wp-config.php</code> instead.</p>';
+    echo '<p class="description">Emailed to the visitor after they submit the lead form.</p>';
     echo '</td></tr>';
 
     echo '</table>';
     submit_button( 'Save settings' );
     echo '</form>';
 
-    // ── Index pages section ──
-    echo '<hr><h2>Index website pages</h2>';
-    echo '<p>Select published pages to use as the bot knowledge base, then click <strong>Index now</strong>.</p>';
+    endif; // settings tab
 
-    $pages = get_posts( array(
+    // ══════════════════════════════════════════════════════════════
+    // TAB 2 — INDEX PAGES
+    // ══════════════════════════════════════════════════════════════
+    if ( $active === 'index' ) :
+
+    global $wpdb;
+    $t = zoeaibot_tables();
+
+    $pages        = get_posts( array(
         'post_type'   => 'page',
         'post_status' => 'publish',
         'numberposts' => 200,
         'orderby'     => 'title',
         'order'       => 'ASC',
     ) );
-
     $selected     = isset( $opts['indexed_post_ids'] ) && is_array( $opts['indexed_post_ids'] ) ? $opts['indexed_post_ids'] : array();
     $selected_int = array_map( 'intval', $selected );
     $total_pages  = count( $pages );
+    $chunk_count  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['chunks']} WHERE embedding IS NOT NULL" );
 
-    // Count indexed chunks
-    global $wpdb;
-    $t             = zoeaibot_tables();
-    $chunk_count   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['chunks']} WHERE embedding IS NOT NULL" );
+    echo '<div style="margin-top:16px;">';
+    echo '<p>Select published pages for the bot\'s knowledge base, then click <strong>Index now</strong>.</p>';
 
-    // Show a clear status indicator
+    // Status banner
     if ( $chunk_count === 0 ) {
-        echo '<div style="padding:10px 14px;background:#fff8e1;border:1px solid #f6c90e;border-left:4px solid #f6c90e;border-radius:6px;margin-bottom:14px;max-width:700px;">';
-        echo '<strong>⚠️ Not indexed yet</strong> — The bot is answering "I don\'t know" because no content is indexed. ';
-        echo 'Select pages below, click <strong>Save selected pages</strong>, then click <strong>Index now</strong>.';
+        echo '<div style="padding:10px 14px;background:#fff8e1;border:1px solid #f6c90e;border-left:4px solid #f6c90e;border-radius:6px;margin-bottom:16px;max-width:780px;">';
+        echo '<strong>⚠️ Not indexed yet</strong> — The bot answers "I don\'t know" until you index content. Select pages below and click <strong>Index now</strong>.';
         echo '</div>';
     } else {
-        echo '<div style="padding:10px 14px;background:#f0fdf4;border:1px solid #86efac;border-left:4px solid #22c55e;border-radius:6px;margin-bottom:14px;max-width:700px;">';
-        echo '✅ <strong>' . number_format( $chunk_count ) . '</strong> chunk(s) indexed and ready.';
+        echo '<div style="padding:10px 14px;background:#f0fdf4;border:1px solid #86efac;border-left:4px solid #22c55e;border-radius:6px;margin-bottom:16px;max-width:780px;">';
+        echo '✅ <strong>' . number_format( $chunk_count ) . '</strong> chunk(s) indexed and ready. Re-index after updating content.';
         echo '</div>';
     }
 
-    echo '<form method="post" action="options.php" style="margin-bottom:16px;">';
+    // Page selection form
+    echo '<form method="post" action="options.php">';
     settings_fields( 'zoeaibot_settings' );
 
-    // ── Select All / Deselect All toolbar ──
+    // Select All toolbar
     $all_checked = ( count( $selected_int ) === $total_pages && $total_pages > 0 );
-    echo '<div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;padding:10px 14px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:6px;max-width:900px;">';
-    echo '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">';
+    echo '<div style="display:flex;align-items:center;gap:16px;margin-bottom:14px;padding:10px 14px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:6px;max-width:900px;">';
+    echo '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin:0;">';
     echo '<input type="checkbox" id="zoeaibot-select-all" ' . checked( $all_checked, true, false ) . ' style="width:16px;height:16px;">';
     echo 'Select all pages';
     echo '</label>';
-    echo '<span style="color:#646970;font-size:13px;" id="zoeaibot-selected-count">';
-    echo count( $selected_int ) . ' of ' . $total_pages . ' selected';
-    echo '</span>';
+    echo '<span style="color:#646970;font-size:13px;" id="zoeaibot-selected-count">' . count( $selected_int ) . ' of ' . $total_pages . ' selected</span>';
     echo '</div>';
 
-    echo '<div style="display:flex;flex-wrap:wrap;gap:10px;max-width:900px;margin-bottom:12px;" id="zoeaibot-page-list">';
-
+    echo '<div style="display:flex;flex-wrap:wrap;gap:10px;max-width:900px;margin-bottom:16px;" id="zoeaibot-page-list">';
     foreach ( $pages as $p ) {
         $checked = in_array( (int) $p->ID, $selected_int, true );
         echo '<label style="min-width:260px;display:flex;gap:8px;align-items:flex-start;cursor:pointer;">';
@@ -455,49 +480,45 @@ function zoeaibot_admin_page() {
         echo '<span>' . esc_html( $p->post_title ) . '</span>';
         echo '</label>';
     }
-
     echo '</div>';
 
-    // Inline JS for the select-all toggle + live count
     echo '<script>
 (function(){
-    var selectAll = document.getElementById("zoeaibot-select-all");
-    var countEl   = document.getElementById("zoeaibot-selected-count");
-    var list      = document.getElementById("zoeaibot-page-list");
-    var total     = ' . (int) $total_pages . ';
-
-    function updateCount(){
-        var checked = list.querySelectorAll(".zoeaibot-page-cb:checked").length;
-        countEl.textContent = checked + " of " + total + " selected";
-        selectAll.indeterminate = ( checked > 0 && checked < total );
-        selectAll.checked = ( checked === total );
+    var sel  = document.getElementById("zoeaibot-select-all");
+    var cnt  = document.getElementById("zoeaibot-selected-count");
+    var list = document.getElementById("zoeaibot-page-list");
+    var tot  = ' . (int) $total_pages . ';
+    function upd(){
+        var n = list.querySelectorAll(".zoeaibot-page-cb:checked").length;
+        cnt.textContent = n + " of " + tot + " selected";
+        sel.indeterminate = ( n > 0 && n < tot );
+        sel.checked = ( n === tot );
     }
-
-    selectAll.addEventListener("change", function(){
-        list.querySelectorAll(".zoeaibot-page-cb").forEach(function(cb){
-            cb.checked = selectAll.checked;
-        });
-        updateCount();
+    sel.addEventListener("change", function(){
+        list.querySelectorAll(".zoeaibot-page-cb").forEach(function(c){ c.checked = sel.checked; });
+        upd();
     });
-
     list.addEventListener("change", function(e){
-        if ( e.target && e.target.classList.contains("zoeaibot-page-cb") ) {
-            updateCount();
-        }
+        if ( e.target && e.target.classList.contains("zoeaibot-page-cb") ) upd();
     });
 })();
 </script>';
 
-    submit_button( 'Save selected pages', 'primary' );
+    submit_button( 'Save selected pages', 'primary', 'submit', true, array( 'style' => 'margin-right:8px;' ) );
     echo '</form>';
 
-    echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+    // Index now — separate form (different action)
+    echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-top:-4px;">';
     wp_nonce_field( 'zoeaibot_index_action' );
     echo '<input type="hidden" name="action" value="zoeaibot_index">';
     submit_button( 'Index now (create/update embeddings)', 'primary' );
     echo '</form>';
 
     echo '</div>';
+
+    endif; // index tab
+
+    echo '</div>'; // .wrap
 }
 
 // ─── Leads page ───────────────────────────────────────────────────────────────
