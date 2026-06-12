@@ -8,7 +8,8 @@ if ( ! defined( 'ABSPATH' ) ) { exit; }
 
 // ─── Menu registration ────────────────────────────────────────────────────────
 
-add_action( 'admin_menu', 'zoeaibot_register_menu' );
+add_action( 'admin_menu',             'zoeaibot_register_menu' );
+add_action( 'admin_enqueue_scripts',  'zoeaibot_admin_enqueue' );
 
 function zoeaibot_register_menu() {
     add_menu_page(
@@ -41,6 +42,21 @@ function zoeaibot_register_menu() {
 // ─── Settings registration ────────────────────────────────────────────────────
 
 add_action( 'admin_init', 'zoeaibot_register_settings' );
+
+function zoeaibot_admin_enqueue( $hook ) {
+    if ( strpos( $hook, 'zoeaibot' ) === false ) return;
+    wp_enqueue_script(
+        'zoeaibot-admin',
+        ZOEAIBOT_PLUGIN_URL . 'assets/admin.js',
+        array(),
+        ZOEAIBOT_VERSION,
+        true
+    );
+    wp_localize_script( 'zoeaibot-admin', 'zoeaibotAdmin', array(
+        'restUrl' => esc_url_raw( rest_url( 'zoeaibot/v1' ) ),
+        'nonce'   => wp_create_nonce( 'wp_rest' ),
+    ) );
+}
 
 function zoeaibot_register_settings() {
     register_setting( 'zoeaibot_settings', 'zoeaibot_options', 'zoeaibot_sanitize_options' );
@@ -92,6 +108,12 @@ function zoeaibot_sanitize_options( $opts ) {
     $ids = is_array( $ids ) ? array_map( 'intval', $ids ) : array();
     $ids = array_values( array_filter( $ids, function ( $x ) { return $x > 0; } ) );
     $clean['indexed_post_ids'] = $ids;
+
+    // Indexed post types
+    $types = isset( $opts['indexed_post_types'] ) ? $opts['indexed_post_types'] : array( 'page' );
+    $types = is_array( $types ) ? array_map( 'sanitize_key', $types ) : array( 'page' );
+    $types = array_values( array_filter( $types ) );
+    $clean['indexed_post_types'] = ! empty( $types ) ? $types : array( 'page' );
 
     // API key — encrypt before storing; never store plain text
     $submitted_key = isset( $opts['api_key_raw'] ) ? trim( sanitize_text_field( $opts['api_key_raw'] ) ) : '';
@@ -432,87 +454,230 @@ function zoeaibot_admin_page() {
     global $wpdb;
     $t = zoeaibot_tables();
 
-    $pages        = get_posts( array(
-        'post_type'   => 'page',
+    // Chunk capacity
+    $chunk_count    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['chunks']} WHERE embedding IS NOT NULL" );
+    $chunk_limit    = 5000;
+    $chunk_pct      = $chunk_limit > 0 ? min( 100, round( ( $chunk_count / $chunk_limit ) * 100 ) ) : 0;
+    $chunk_warn     = $chunk_count > 3000;
+    $chunk_critical = $chunk_count >= $chunk_limit;
+
+    // Selected post types
+    $sel_types = zoeaibot_get_indexed_post_types();
+
+    // All public post types
+    $all_types = get_post_types( array( 'public' => true ), 'objects' );
+    unset( $all_types['attachment'] );
+
+    // Posts for selected types
+    $posts        = get_posts( array(
+        'post_type'   => $sel_types,
         'post_status' => 'publish',
-        'numberposts' => 200,
+        'numberposts' => 500,
         'orderby'     => 'title',
         'order'       => 'ASC',
     ) );
     $selected     = isset( $opts['indexed_post_ids'] ) && is_array( $opts['indexed_post_ids'] ) ? $opts['indexed_post_ids'] : array();
     $selected_int = array_map( 'intval', $selected );
-    $total_pages  = count( $pages );
-    $chunk_count  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['chunks']} WHERE embedding IS NOT NULL" );
+    $total_posts  = count( $posts );
 
-    echo '<div style="margin-top:16px;">';
-    echo '<p>Select published pages for the bot\'s knowledge base, then click <strong>Index now</strong>.</p>';
+    echo '<div style="margin-top:16px;max-width:960px;">';
 
-    // Status banner
-    if ( $chunk_count === 0 ) {
-        echo '<div style="padding:10px 14px;background:#fff8e1;border:1px solid #f6c90e;border-left:4px solid #f6c90e;border-radius:6px;margin-bottom:16px;max-width:780px;">';
-        echo '<strong>⚠️ Not indexed yet</strong> — The bot answers "I don\'t know" until you index content. Select pages below and click <strong>Index now</strong>.';
-        echo '</div>';
+    // ── Test API Key ─────────────────────────────────────────────────────────
+    echo '<div style="margin-bottom:20px;padding:14px 16px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:8px;">';
+    echo '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">';
+    echo '<strong style="font-size:13px;">API Connection</strong>';
+    echo '<button type="button" id="zoeaibot-test-key" class="button button-secondary">🔌 Test API Key</button>';
+    echo '<span id="zoeaibot-test-result" style="font-size:13px;"></span>';
+    echo '</div></div>';
+
+    // ── Chunk capacity bar ───────────────────────────────────────────────────
+    echo '<div style="margin-bottom:20px;padding:14px 16px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:8px;">';
+    echo '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">';
+    echo '<strong style="font-size:13px;">Index capacity</strong>';
+    $cap_color = $chunk_critical ? '#d63638' : ( $chunk_warn ? '#dba617' : '#1a9d54' );
+    echo '<span style="font-size:13px;color:' . $cap_color . ';">' . number_format( $chunk_count ) . ' / ' . number_format( $chunk_limit ) . ' chunks</span>';
+    echo '</div>';
+    echo '<div style="background:#dcdcde;border-radius:4px;height:8px;overflow:hidden;">';
+    echo '<div style="height:8px;border-radius:4px;background:' . $cap_color . ';width:' . $chunk_pct . '%;transition:width .4s ease;"></div>';
+    echo '</div>';
+    if ( $chunk_critical ) {
+        echo '<p style="margin:8px 0 0;font-size:12px;color:#d63638;">⚠️ Index is full. PHP similarity search is disabled; using keyword fallback. Remove some pages or consider a vector DB upgrade.</p>';
+    } elseif ( $chunk_warn ) {
+        echo '<p style="margin:8px 0 0;font-size:12px;color:#dba617;">⚠️ Index is over 60% full. Performance may slow above 5,000 chunks.</p>';
+    } elseif ( $chunk_count === 0 ) {
+        echo '<p style="margin:8px 0 0;font-size:12px;color:#d63638;"><strong>Not indexed yet</strong> — the bot answers "I don\'t know" until you index content.</p>';
     } else {
-        echo '<div style="padding:10px 14px;background:#f0fdf4;border:1px solid #86efac;border-left:4px solid #22c55e;border-radius:6px;margin-bottom:16px;max-width:780px;">';
-        echo '✅ <strong>' . number_format( $chunk_count ) . '</strong> chunk(s) indexed and ready. Re-index after updating content.';
-        echo '</div>';
+        echo '<p style="margin:8px 0 0;font-size:12px;color:#646970;">Healthy. Re-index after updating page content.</p>';
     }
-
-    // Page selection form
-    echo '<form method="post" action="options.php">';
-    settings_fields( 'zoeaibot_settings' );
-
-    // Select All toolbar
-    $all_checked = ( count( $selected_int ) === $total_pages && $total_pages > 0 );
-    echo '<div style="display:flex;align-items:center;gap:16px;margin-bottom:14px;padding:10px 14px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:6px;max-width:900px;">';
-    echo '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin:0;">';
-    echo '<input type="checkbox" id="zoeaibot-select-all" ' . checked( $all_checked, true, false ) . ' style="width:16px;height:16px;">';
-    echo 'Select all pages';
-    echo '</label>';
-    echo '<span style="color:#646970;font-size:13px;" id="zoeaibot-selected-count">' . count( $selected_int ) . ' of ' . $total_pages . ' selected</span>';
     echo '</div>';
 
-    echo '<div style="display:flex;flex-wrap:wrap;gap:10px;max-width:900px;margin-bottom:16px;" id="zoeaibot-page-list">';
-    foreach ( $pages as $p ) {
-        $checked = in_array( (int) $p->ID, $selected_int, true );
-        echo '<label style="min-width:260px;display:flex;gap:8px;align-items:flex-start;cursor:pointer;">';
-        echo '<input type="checkbox" class="zoeaibot-page-cb" name="zoeaibot_options[indexed_post_ids][]" value="' . (int) $p->ID . '" ' . checked( $checked, true, false ) . '>';
-        echo '<span>' . esc_html( $p->post_title ) . '</span>';
+    // ── Post type selector ───────────────────────────────────────────────────
+    echo '<form method="post" action="options.php" id="zoeaibot-page-form">';
+    settings_fields( 'zoeaibot_settings' );
+
+    echo '<div style="margin-bottom:16px;padding:14px 16px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:8px;">';
+    echo '<p style="margin:0 0 10px;font-weight:600;font-size:13px;">Content types to index</p>';
+    echo '<div style="display:flex;flex-wrap:wrap;gap:10px 20px;">';
+    foreach ( $all_types as $type_obj ) {
+        $checked_type = in_array( $type_obj->name, $sel_types, true );
+        echo '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;" id="zoeaibot-type-label-' . esc_attr( $type_obj->name ) . '">';
+        echo '<input type="checkbox" class="zoeaibot-type-cb" name="zoeaibot_options[indexed_post_types][]" value="' . esc_attr( $type_obj->name ) . '" ' . checked( $checked_type, true, false ) . '>';
+        echo esc_html( $type_obj->label ) . ' <code style="opacity:.6">(' . esc_html( $type_obj->name ) . ')</code>';
+        echo '</label>';
+    }
+    echo '</div>';
+    echo '<p style="margin:10px 0 0;font-size:12px;color:#646970;">Changing this updates the list of pages/posts below. Save, then click Index now.</p>';
+    echo '</div>';
+
+    // ── Select all toolbar ───────────────────────────────────────────────────
+    $all_checked = ( count( $selected_int ) === $total_posts && $total_posts > 0 );
+    echo '<div style="display:flex;align-items:center;gap:16px;margin-bottom:14px;padding:10px 14px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:6px;">';
+    echo '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;margin:0;font-size:13px;">';
+    echo '<input type="checkbox" id="zoeaibot-select-all" ' . checked( $all_checked, true, false ) . ' style="width:16px;height:16px;">';
+    echo 'Select all';
+    echo '</label>';
+    echo '<span style="color:#646970;font-size:13px;" id="zoeaibot-selected-count">' . count( $selected_int ) . ' of ' . $total_posts . ' selected</span>';
+    echo '</div>';
+
+    // ── Page list ────────────────────────────────────────────────────────────
+    echo '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;" id="zoeaibot-page-list">';
+    foreach ( $posts as $p ) {
+        $checked_p = in_array( (int) $p->ID, $selected_int, true );
+        $type_badge = count( $sel_types ) > 1
+            ? ' <span style="font-size:11px;opacity:.55;font-style:italic;">' . esc_html( $p->post_type ) . '</span>'
+            : '';
+        echo '<label style="min-width:260px;display:flex;gap:8px;align-items:flex-start;cursor:pointer;font-size:13px;">';
+        echo '<input type="checkbox" class="zoeaibot-page-cb" name="zoeaibot_options[indexed_post_ids][]" value="' . (int) $p->ID . '" ' . checked( $checked_p, true, false ) . '>';
+        echo '<span>' . esc_html( $p->post_title ) . $type_badge . '</span>';
         echo '</label>';
     }
     echo '</div>';
 
+    submit_button( 'Save selection', 'primary', 'submit', true, array( 'style' => 'margin-right:8px;' ) );
+    echo '</form>';
+
+    // ── Index now (AJAX) ─────────────────────────────────────────────────────
+    echo '<div style="margin-top:8px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">';
+    echo '<button type="button" id="zoeaibot-index-btn" class="button button-primary button-large">⚡ Index now (create/update embeddings)</button>';
+    echo '</div>';
+
+    // Progress UI (hidden until indexing starts)
+    echo '<div id="zoeaibot-progress" style="display:none;margin-top:16px;padding:14px 16px;background:#f0f6fc;border:1px solid #c3d9f0;border-radius:8px;max-width:780px;">';
+    echo '<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">';
+    echo '<span id="zoeaibot-spinner" style="display:inline-block;width:18px;height:18px;border:3px solid #c3d9f0;border-top-color:#2271b1;border-radius:50%;animation:zoeaibot-spin 0.7s linear infinite;"></span>';
+    echo '<strong id="zoeaibot-progress-msg" style="font-size:13px;">Starting…</strong>';
+    echo '</div>';
+    echo '<div style="background:#dce9f5;border-radius:4px;height:8px;overflow:hidden;">';
+    echo '<div id="zoeaibot-progress-bar" style="height:8px;border-radius:4px;background:#2271b1;width:0%;transition:width .3s ease;"></div>';
+    echo '</div>';
+    echo '</div>';
+
+    echo '<style>@keyframes zoeaibot-spin{to{transform:rotate(360deg);}}</style>';
+
+    // Inline JS: select-all toggle + AJAX index + progress polling
     echo '<script>
 (function(){
+    // Select all
     var sel  = document.getElementById("zoeaibot-select-all");
     var cnt  = document.getElementById("zoeaibot-selected-count");
     var list = document.getElementById("zoeaibot-page-list");
-    var tot  = ' . (int) $total_pages . ';
+    var tot  = ' . (int) $total_posts . ';
     function upd(){
+        if(!list||!cnt||!sel) return;
         var n = list.querySelectorAll(".zoeaibot-page-cb:checked").length;
-        cnt.textContent = n + " of " + tot + " selected";
-        sel.indeterminate = ( n > 0 && n < tot );
-        sel.checked = ( n === tot );
+        cnt.textContent = n + " of " + list.querySelectorAll(".zoeaibot-page-cb").length + " selected";
+        sel.indeterminate = (n>0 && n<list.querySelectorAll(".zoeaibot-page-cb").length);
+        sel.checked = (n===list.querySelectorAll(".zoeaibot-page-cb").length && n>0);
     }
-    sel.addEventListener("change", function(){
-        list.querySelectorAll(".zoeaibot-page-cb").forEach(function(c){ c.checked = sel.checked; });
-        upd();
+    if(sel){
+        sel.addEventListener("change",function(){
+            list.querySelectorAll(".zoeaibot-page-cb").forEach(function(c){c.checked=sel.checked;});
+            upd();
+        });
+    }
+    if(list) list.addEventListener("change",function(e){
+        if(e.target&&e.target.classList.contains("zoeaibot-page-cb")) upd();
     });
-    list.addEventListener("change", function(e){
-        if ( e.target && e.target.classList.contains("zoeaibot-page-cb") ) upd();
-    });
+
+    // Test key
+    var testBtn = document.getElementById("zoeaibot-test-key");
+    var testRes = document.getElementById("zoeaibot-test-result");
+    if(testBtn){
+        testBtn.addEventListener("click",function(){
+            testBtn.disabled=true; testRes.textContent="Testing…"; testRes.style.color="#646970";
+            fetch(zoeaibotAdmin.restUrl+"/test-key",{
+                method:"POST",
+                headers:{"Content-Type":"application/json","X-WP-Nonce":zoeaibotAdmin.nonce}
+            }).then(function(r){return r.json();}).then(function(d){
+                testRes.innerHTML = d.ok ? d.message : "❌ "+d.message;
+                testRes.style.color = d.ok ? "#1a9d54" : "#d63638";
+            }).catch(function(){
+                testRes.textContent="❌ Request failed."; testRes.style.color="#d63638";
+            }).finally(function(){ testBtn.disabled=false; });
+        });
+    }
+
+    // Index now (AJAX + progress polling)
+    var indexBtn  = document.getElementById("zoeaibot-index-btn");
+    var prog      = document.getElementById("zoeaibot-progress");
+    var progMsg   = document.getElementById("zoeaibot-progress-msg");
+    var progBar   = document.getElementById("zoeaibot-progress-bar");
+    var pollTimer = null;
+
+    function pollProgress(){
+        fetch(zoeaibotAdmin.restUrl+"/index-progress",{
+            headers:{"X-WP-Nonce":zoeaibotAdmin.nonce}
+        }).then(function(r){return r.json();}).then(function(d){
+            if(!d) return;
+            if(progMsg) progMsg.textContent = d.message || "Working…";
+            if(progBar && d.total>0) progBar.style.width = Math.round((d.done/d.total)*100)+"%";
+            if(d.status==="done"||d.status==="error"){
+                clearInterval(pollTimer);
+                document.getElementById("zoeaibot-spinner").style.animationPlayState="paused";
+                if(d.status==="done"){
+                    progBar.style.width="100%"; progBar.style.background="#1a9d54";
+                    setTimeout(function(){ window.location.reload(); },1200);
+                } else {
+                    progBar.style.background="#d63638";
+                    indexBtn.disabled=false; indexBtn.textContent="⚡ Index now (create/update embeddings)";
+                }
+            }
+        }).catch(function(){});
+    }
+
+    if(indexBtn){
+        indexBtn.addEventListener("click",function(){
+            indexBtn.disabled=true; indexBtn.textContent="⏳ Indexing…";
+            prog.style.display="block"; if(progBar) progBar.style.width="0%";
+            if(progMsg) progMsg.textContent="Starting…";
+
+            // Start progress polling immediately
+            pollTimer = setInterval(pollProgress, 1200);
+
+            fetch(zoeaibotAdmin.restUrl+"/index-async",{
+                method:"POST",
+                headers:{"Content-Type":"application/json","X-WP-Nonce":zoeaibotAdmin.nonce}
+            }).then(function(r){return r.json();}).then(function(d){
+                clearInterval(pollTimer);
+                if(d.ok){
+                    if(progMsg) progMsg.textContent="✅ "+d.message;
+                    if(progBar){ progBar.style.width="100%"; progBar.style.background="#1a9d54"; }
+                    setTimeout(function(){ window.location.reload(); },1200);
+                } else {
+                    if(progMsg) progMsg.textContent="❌ "+(d.message||"Indexing failed.");
+                    if(progBar) progBar.style.background="#d63638";
+                    indexBtn.disabled=false; indexBtn.textContent="⚡ Index now (create/update embeddings)";
+                }
+            }).catch(function(err){
+                clearInterval(pollTimer);
+                if(progMsg) progMsg.textContent="❌ Network error — please try again.";
+                if(progBar) progBar.style.background="#d63638";
+                indexBtn.disabled=false; indexBtn.textContent="⚡ Index now (create/update embeddings)";
+            });
+        });
+    }
 })();
 </script>';
-
-    submit_button( 'Save selected pages', 'primary', 'submit', true, array( 'style' => 'margin-right:8px;' ) );
-    echo '</form>';
-
-    // Index now — separate form (different action)
-    echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-top:-4px;">';
-    wp_nonce_field( 'zoeaibot_index_action' );
-    echo '<input type="hidden" name="action" value="zoeaibot_index">';
-    submit_button( 'Index now (create/update embeddings)', 'primary' );
-    echo '</form>';
 
     echo '</div>';
 

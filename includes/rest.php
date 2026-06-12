@@ -104,6 +104,23 @@ add_action( 'rest_api_init', function () {
         'permission_callback' => '__return_true',
         'callback'            => 'zoeaibot_rest_feedback',
     ) );
+
+    // Admin-only endpoints
+    register_rest_route( 'zoeaibot/v1', '/index-async', array(
+        'methods'             => 'POST',
+        'permission_callback' => function () { return current_user_can( 'manage_options' ); },
+        'callback'            => 'zoeaibot_rest_index_async',
+    ) );
+    register_rest_route( 'zoeaibot/v1', '/index-progress', array(
+        'methods'             => 'GET',
+        'permission_callback' => function () { return current_user_can( 'manage_options' ); },
+        'callback'            => 'zoeaibot_rest_index_progress',
+    ) );
+    register_rest_route( 'zoeaibot/v1', '/test-key', array(
+        'methods'             => 'POST',
+        'permission_callback' => function () { return current_user_can( 'manage_options' ); },
+        'callback'            => 'zoeaibot_rest_test_key',
+    ) );
 } );
 
 /**
@@ -447,4 +464,74 @@ function zoeaibot_rest_feedback( WP_REST_Request $req ) {
     }
 
     return array( 'ok' => true );
+}
+
+// ─── Admin: async index ───────────────────────────────────────────────────────
+
+/**
+ * POST /wp-json/zoeaibot/v1/index-async
+ * Triggers indexing in the same request (synchronous but polled by JS).
+ * Sets PHP time limit high so large sites don't timeout.
+ */
+function zoeaibot_rest_index_async( WP_REST_Request $req ) {
+    if ( function_exists( 'set_time_limit' ) ) {
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+        @set_time_limit( 300 );
+    }
+    // Disable output buffering so the response returns after completion
+    $result = zoeaibot_index_selected_content();
+
+    if ( is_wp_error( $result ) ) {
+        return new WP_REST_Response( array(
+            'ok'      => false,
+            'message' => $result->get_error_message(),
+        ), 500 );
+    }
+
+    return new WP_REST_Response( array(
+        'ok'      => true,
+        'chunks'  => $result['chunks'],
+        'posts'   => $result['indexed_posts'],
+        'message' => 'Indexed ' . $result['chunks'] . ' chunks from ' . $result['indexed_posts'] . ' pages.',
+    ), 200 );
+}
+
+/**
+ * GET /wp-json/zoeaibot/v1/index-progress
+ * Returns the current indexing progress transient for live polling.
+ */
+function zoeaibot_rest_index_progress( WP_REST_Request $req ) {
+    return new WP_REST_Response( zoeaibot_progress_get(), 200 );
+}
+
+// ─── Admin: test API key ──────────────────────────────────────────────────────
+
+/**
+ * POST /wp-json/zoeaibot/v1/test-key
+ * Sends a minimal generateContent request to Gemini to verify the key works.
+ */
+function zoeaibot_rest_test_key( WP_REST_Request $req ) {
+    $opts  = get_option( 'zoeaibot_options', array() );
+    $model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-3.1-flash-lite';
+
+    $resp = zoeaibot_generate_answer(
+        $model,
+        'You are a test assistant.',
+        '',
+        array( array( 'role' => 'user', 'content' => 'Reply with exactly the word: ok' ) ),
+        10
+    );
+
+    if ( is_wp_error( $resp ) ) {
+        return new WP_REST_Response( array(
+            'ok'      => false,
+            'message' => $resp->get_error_message(),
+        ), 200 );
+    }
+
+    $text = zoeaibot_extract_output_text( $resp );
+    return new WP_REST_Response( array(
+        'ok'      => true,
+        'message' => '✅ API key works. Model: <strong>' . esc_html( $model ) . '</strong>. Response: "' . esc_html( $text ) . '"',
+    ), 200 );
 }
