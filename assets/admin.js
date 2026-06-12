@@ -16,7 +16,32 @@
         initSelectAll();
         initTestKey();
         initIndexBtn();
+        clearStaleProgress();
     });
+
+    // If the last run ended in error/idle/done, clear the transient so the
+    // red bar doesn't persist across page reloads.
+    function clearStaleProgress() {
+        if (!api) return;
+        fetch(api + "/index-progress", {
+            headers: { "X-WP-Nonce": nonce },
+            credentials: "same-origin"
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (d && (d.status === "error" || d.status === "idle" || d.status === "done")) {
+                var prog = document.getElementById("zoeaibot-progress");
+                if (prog) prog.style.display = "none";
+                // Clear the PHP transient
+                fetch(api + "/clear-progress", {
+                    method: "POST",
+                    headers: { "X-WP-Nonce": nonce },
+                    credentials: "same-origin"
+                }).catch(function () {});
+            }
+        })
+        .catch(function () {});
+    }
 
     // ── Select All ────────────────────────────────────────────────────────────
     function initSelectAll() {

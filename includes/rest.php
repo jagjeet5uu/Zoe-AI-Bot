@@ -147,6 +147,14 @@ add_action( 'rest_api_init', function () {
         'permission_callback' => function () { return current_user_can( 'manage_options' ); },
         'callback'            => 'zoeaibot_rest_save_selection',
     ) );
+    register_rest_route( 'zoeaibot/v1', '/clear-progress', array(
+        'methods'             => 'POST',
+        'permission_callback' => function () { return current_user_can( 'manage_options' ); },
+        'callback'            => function() {
+            zoeaibot_progress_clear();
+            return new WP_REST_Response( array( 'ok' => true ), 200 );
+        },
+    ) );
     register_rest_route( 'zoeaibot/v1', '/index-progress', array(
         'methods'             => 'GET',
         'permission_callback' => function () { return current_user_can( 'manage_options' ); },
