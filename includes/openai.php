@@ -138,7 +138,7 @@ function zoeaibot_gemini_normalize_model( $model ) {
 /**
  * Low-level POST to the Gemini REST API.
  *
- * @param string $endpoint  e.g. '/models/gemini-3.1-flash-lite:generateContent'
+ * @param string $endpoint  e.g. '/models/gemini-2.0-flash-lite:generateContent'
  * @param array  $payload
  * @return array|WP_Error
  */

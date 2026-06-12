@@ -78,7 +78,7 @@ function zoeaibot_sanitize_options( $opts ) {
     $clean['brand_name']           = sanitize_text_field( isset( $opts['brand_name'] )      ? $opts['brand_name']      : 'Zionai' );
     $clean['brand_logo_url']       = esc_url_raw( isset( $opts['brand_logo_url'] )          ? $opts['brand_logo_url']  : '' );
     $clean['chat_icon_url']        = esc_url_raw( isset( $opts['chat_icon_url'] )           ? $opts['chat_icon_url']   : '' );
-    $clean['answer_model']         = sanitize_text_field( isset( $opts['answer_model'] )    ? $opts['answer_model']    : 'gemini-2.5-flash' );
+    $clean['answer_model']         = sanitize_text_field( isset( $opts['answer_model'] )    ? $opts['answer_model']    : 'gemini-2.0-flash-lite' );
     $clean['embed_model']          = sanitize_text_field( isset( $opts['embed_model'] )     ? $opts['embed_model']     : 'gemini-embedding-001' );
     $clean['top_k']                = max( 1, min( 15, (int) ( isset( $opts['top_k'] )       ? $opts['top_k']           : 10 ) ) );
     $clean['similarity_threshold'] = (float) ( isset( $opts['similarity_threshold'] )       ? $opts['similarity_threshold'] : 0.45 );
@@ -362,8 +362,8 @@ function zoeaibot_admin_page() {
     echo '</td></tr>';
 
     echo '<tr><th scope="row">Answer model</th><td>';
-    echo '<input type="text" class="regular-text" name="zoeaibot_options[answer_model]" value="' . esc_attr( isset( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-3.1-flash-lite' ) . '">';
-    echo '<p class="description">Recommended: <code>gemini-3.1-flash-lite</code> (cheapest). Also: <code>gemini-2.5-flash</code>, <code>gemini-3.5-flash</code>.</p>';
+    echo '<input type="text" class="regular-text" name="zoeaibot_options[answer_model]" value="' . esc_attr( isset( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-2.0-flash-lite' ) . '">';
+    echo '<p class="description">Recommended: <code>gemini-2.0-flash-lite</code> (cheapest). Also: <code>gemini-2.5-flash</code>, <code>gemini-3.5-flash</code>.</p>';
     echo '</td></tr>';
 
     echo '<tr><th scope="row">Embedding model</th><td>';
@@ -573,120 +573,6 @@ function zoeaibot_admin_page() {
 
     echo '<style>@keyframes zoeaibot-spin{to{transform:rotate(360deg);}}</style>';
 
-    // Inline JS: select-all toggle + AJAX index + progress polling
-    echo '<script>
-(function(){
-    // Select all
-    var sel  = document.getElementById("zoeaibot-select-all");
-    var cnt  = document.getElementById("zoeaibot-selected-count");
-    var list = document.getElementById("zoeaibot-page-list");
-    var tot  = ' . (int) $total_posts . ';
-    function upd(){
-        if(!list||!cnt||!sel) return;
-        var n = list.querySelectorAll(".zoeaibot-page-cb:checked").length;
-        cnt.textContent = n + " of " + list.querySelectorAll(".zoeaibot-page-cb").length + " selected";
-        sel.indeterminate = (n>0 && n<list.querySelectorAll(".zoeaibot-page-cb").length);
-        sel.checked = (n===list.querySelectorAll(".zoeaibot-page-cb").length && n>0);
-    }
-    if(sel){
-        sel.addEventListener("change",function(){
-            list.querySelectorAll(".zoeaibot-page-cb").forEach(function(c){c.checked=sel.checked;});
-            upd();
-        });
-    }
-    if(list) list.addEventListener("change",function(e){
-        if(e.target&&e.target.classList.contains("zoeaibot-page-cb")) upd();
-    });
-
-    // Test key
-    var testBtn = document.getElementById("zoeaibot-test-key");
-    var testRes = document.getElementById("zoeaibot-test-result");
-    if(testBtn){
-        testBtn.addEventListener("click",function(){
-            testBtn.disabled=true; testRes.textContent="Testing…"; testRes.style.color="#646970";
-            fetch(zoeaibotAdmin.restUrl+"/test-key",{
-                method:"POST",
-                headers:{"Content-Type":"application/json","X-WP-Nonce":zoeaibotAdmin.nonce}
-            }).then(function(r){return r.json();}).then(function(d){
-                testRes.innerHTML = d.ok ? d.message : "❌ "+d.message;
-                testRes.style.color = d.ok ? "#1a9d54" : "#d63638";
-            }).catch(function(){
-                testRes.textContent="❌ Request failed."; testRes.style.color="#d63638";
-            }).finally(function(){ testBtn.disabled=false; });
-        });
-    }
-
-    // Index now (AJAX + progress polling)
-    var indexBtn  = document.getElementById("zoeaibot-index-btn");
-    var prog      = document.getElementById("zoeaibot-progress");
-    var progMsg   = document.getElementById("zoeaibot-progress-msg");
-    var progBar   = document.getElementById("zoeaibot-progress-bar");
-    var pollTimer = null;
-
-    function pollProgress(){
-        fetch(zoeaibotAdmin.restUrl+"/index-progress",{
-            headers:{"X-WP-Nonce":zoeaibotAdmin.nonce}
-        }).then(function(r){return r.json();}).then(function(d){
-            if(!d) return;
-            if(progMsg) progMsg.textContent = d.message || "Working…";
-            if(progBar && d.total>0) progBar.style.width = Math.round((d.done/d.total)*100)+"%";
-            if(d.status==="done"||d.status==="error"){
-                clearInterval(pollTimer);
-                document.getElementById("zoeaibot-spinner").style.animationPlayState="paused";
-                if(d.status==="done"){
-                    progBar.style.width="100%"; progBar.style.background="#1a9d54";
-                    setTimeout(function(){ window.location.reload(); },1200);
-                } else {
-                    progBar.style.background="#d63638";
-                    indexBtn.disabled=false; indexBtn.textContent="⚡ Index now (create/update embeddings)";
-                }
-            }
-        }).catch(function(){});
-    }
-
-    if(indexBtn){
-        indexBtn.addEventListener("click",function(){
-            indexBtn.disabled=true; indexBtn.textContent="💾 Saving…";
-            prog.style.display="block"; if(progBar) progBar.style.width="0%";
-            if(progMsg) progMsg.textContent="Saving selection…";
-
-            // Step 1: submit the page-form (saves indexed_post_ids + types to options)
-            var form = document.getElementById("zoeaibot-page-form");
-            var formData = new FormData(form);
-            fetch(form.action, { method:"POST", body: formData })
-            .then(function(){ return true; })
-            .catch(function(){ return true; }) // even if it 302-redirects, proceed
-            .finally(function(){
-                // Step 2: fire the index
-                indexBtn.textContent="⏳ Indexing…";
-                if(progMsg) progMsg.textContent="Starting…";
-                pollTimer = setInterval(pollProgress, 1200);
-
-                fetch(zoeaibotAdmin.restUrl+"/index-async",{
-                    method:"POST",
-                    headers:{"Content-Type":"application/json","X-WP-Nonce":zoeaibotAdmin.nonce}
-                }).then(function(r){return r.json();}).then(function(d){
-                    clearInterval(pollTimer);
-                    if(d.ok){
-                        if(progMsg) progMsg.textContent="✅ "+d.message;
-                        if(progBar){ progBar.style.width="100%"; progBar.style.background="#1a9d54"; }
-                        setTimeout(function(){ window.location.reload(); },1200);
-                    } else {
-                        if(progMsg) progMsg.textContent="❌ "+(d.message||"Indexing failed.");
-                        if(progBar) progBar.style.background="#d63638";
-                        indexBtn.disabled=false; indexBtn.textContent="⚡ Save & Index now";
-                    }
-                }).catch(function(){
-                    clearInterval(pollTimer);
-                    if(progMsg) progMsg.textContent="❌ Network error — please try again.";
-                    if(progBar) progBar.style.background="#d63638";
-                    indexBtn.disabled=false; indexBtn.textContent="⚡ Save & Index now";
-                });
-            });
-        });
-    }
-})();
-</script>';
 
     echo '</div>';
 

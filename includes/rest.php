@@ -269,7 +269,7 @@ function zoeaibot_rest_chat( WP_REST_Request $req ) {
     }
     $msgs[] = array( 'role' => 'user', 'content' => $message );
 
-    $answer_model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-3.1-flash-lite';
+    $answer_model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-2.0-flash-lite';
     $embed_model  = ! empty( $opts['embed_model'] )  ? $opts['embed_model']  : 'gemini-embedding-001';
     $top_k        = isset( $opts['top_k'] )               ? (int)   $opts['top_k']               : 8;
     $threshold    = isset( $opts['similarity_threshold'] ) ? (float) $opts['similarity_threshold'] : 0.45;
@@ -576,7 +576,7 @@ function zoeaibot_rest_index_progress( WP_REST_Request $req ) {
  */
 function zoeaibot_rest_test_key( WP_REST_Request $req ) {
     $opts  = get_option( 'zoeaibot_options', array() );
-    $model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-3.1-flash-lite';
+    $model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-2.0-flash-lite';
 
     $resp = zoeaibot_generate_answer(
         $model,
