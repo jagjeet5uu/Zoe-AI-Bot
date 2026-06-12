@@ -1,9 +1,20 @@
 === Zoe AI Bot ===
-Version: 0.7.0
+Version: 0.8.0
 Requires PHP: 7.4
 Tested up to PHP: 8.3
 
 == Changelog ==
+
+= 0.8.0 =
+* Security: API key now stored AES-256-CBC encrypted in the database (encrypted with AUTH_KEY + AUTH_SALT). No more plain text in wp_options.
+* Security: Masked key display in settings — shows only first 8 and last 4 characters.
+* Security: Hard message length cap (1,000 chars) prevents token-stuffing abuse.
+* Security: History array capped at 20 turns on input; each turn capped at 2,000 chars.
+* Security: Server path removed from API error messages (no info leakage).
+* Security: Feedback admin query now uses wpdb->prepare() throughout.
+* wp-config.php is now optional — API key can be managed entirely through the plugin.
+* Default answer model updated to gemini-3.1-flash-lite (latest, cheapest 3-series).
+* Legacy plain-text keys auto-migrated to encrypted storage on next settings save.
 
 = 0.7.0 =
 * Answer feedback: 👍 / 👎 rating buttons under each bot answer.

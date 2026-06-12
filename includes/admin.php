@@ -93,11 +93,19 @@ function zoeaibot_sanitize_options( $opts ) {
     $ids = array_values( array_filter( $ids, function ( $x ) { return $x > 0; } ) );
     $clean['indexed_post_ids'] = $ids;
 
-    // Optional API key fallback storage
-    if ( ! empty( $opts['openai_api_key'] ) ) {
-        $clean['openai_api_key'] = sanitize_text_field( $opts['openai_api_key'] );
+    // API key — encrypt before storing; never store plain text
+    $submitted_key = isset( $opts['api_key_raw'] ) ? trim( sanitize_text_field( $opts['api_key_raw'] ) ) : '';
+    if ( $submitted_key && strpos( $submitted_key, '•' ) === false ) {
+        // New key submitted — encrypt it
+        $clean['api_key_enc'] = zoeaibot_encrypt( $submitted_key );
+        // Remove legacy plain-text field
+        unset( $clean['openai_api_key'] );
+    } elseif ( ! empty( $current['api_key_enc'] ) ) {
+        // No new key submitted — keep existing encrypted value
+        $clean['api_key_enc'] = $current['api_key_enc'];
     } elseif ( ! empty( $current['openai_api_key'] ) ) {
-        $clean['openai_api_key'] = $current['openai_api_key'];
+        // Migrate legacy plain-text key to encrypted on next save
+        $clean['api_key_enc'] = zoeaibot_encrypt( $current['openai_api_key'] );
     }
 
     // Preserve runtime-only fields written by the cron job (never from form input)
@@ -370,10 +378,20 @@ function zoeaibot_admin_page() {
     echo '<p class="description">If set, this URL is emailed to the user after they submit the lead form.</p>';
     echo '</td></tr>';
 
-    // API key fallback
-    echo '<tr><th scope="row">Gemini API Key <span style="color:#d63638">(not recommended)</span></th><td>';
-    echo '<input type="password" class="regular-text" name="zoeaibot_options[openai_api_key]" value="' . esc_attr( isset( $opts['openai_api_key'] ) ? $opts['openai_api_key'] : '' ) . '" autocomplete="off">';
-    echo '<p class="description">Prefer <code>define( \'ZOE_GEMINI_API_KEY\', \'...\' );</code> in <code>wp-config.php</code> instead.</p>';
+    // API Key — show masked value or wp-config status; input for new key
+    $has_const    = defined( 'ZOE_GEMINI_API_KEY' ) && ZOE_GEMINI_API_KEY;
+    $current_key  = zoeaibot_get_api_key();
+    $masked       = $current_key ? zoeaibot_mask_key( $current_key ) : '';
+
+    echo '<tr><th scope="row">Gemini API Key</th><td>';
+    if ( $has_const ) {
+        echo '<p style="margin:0;padding:7px 10px;background:#f0fdf4;border:1px solid #86efac;border-radius:6px;color:#166534;font-size:13px;">✅ Loaded from <code>wp-config.php</code> (most secure — no need to enter here).</p>';
+    } elseif ( $masked ) {
+        echo '<p style="margin:0 0 8px;font-size:13px;color:#3c434a;">Current key: <code style="background:#f6f7f7;padding:2px 7px;border-radius:4px;">' . esc_html( $masked ) . '</code></p>';
+        echo '<p style="margin:0 0 8px;font-size:12px;color:#646970;">To replace it, enter a new key below. Leave blank to keep the current key.</p>';
+    }
+    echo '<input type="password" class="regular-text" name="zoeaibot_options[api_key_raw]" value="" autocomplete="new-password" placeholder="' . ( $masked ? 'Enter new key to replace' : 'Paste your Gemini API key' ) . '">';
+    echo '<p class="description">Get your free key at <a href="https://aistudio.google.com" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>. Stored encrypted in the database. For maximum security, define <code>ZOE_GEMINI_API_KEY</code> in <code>wp-config.php</code> instead.</p>';
     echo '</td></tr>';
 
     echo '</table>';
@@ -605,8 +623,9 @@ function zoeaibot_admin_feedback_page() {
     echo '</p>';
 
     $where = ( $show === 'down' ) ? 'WHERE rating = -1' : '';
-    // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-    $rows = $wpdb->get_results( "SELECT rating, question, answer, page_url, created_at FROM {$t['feedback']} {$where} ORDER BY id DESC LIMIT 200", ARRAY_A );
+    // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+    $sql  = "SELECT rating, question, answer, page_url, created_at FROM {$t['feedback']} {$where} ORDER BY id DESC LIMIT %d";
+    $rows = $wpdb->get_results( $wpdb->prepare( $sql, 200 ), ARRAY_A );
 
     echo '<table class="widefat fixed striped"><thead><tr>';
     echo '<th style="width:140px;">Date</th>';

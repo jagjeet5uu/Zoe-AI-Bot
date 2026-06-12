@@ -1,32 +1,132 @@
 <?php
 /**
- * Gemini API (Google AI Studio) backend.
- * File kept as openai.php for drop-in compatibility; all calls route to Gemini.
- *
+ * Gemini API backend + secure API key management.
  * PHP compatibility: 7.4 – 8.x
  *
- * Preferred key storage: define( 'ZOE_GEMINI_API_KEY', '...' ); in wp-config.php
+ * Key storage priority:
+ *   1. define( 'ZOE_GEMINI_API_KEY', '...' ) in wp-config.php  (most secure)
+ *   2. Plugin settings DB field (encrypted with AUTH_KEY)       (secure fallback)
  */
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-function zoeaibot_get_openai_key() {
-    if ( defined( 'ZOE_GEMINI_API_KEY' ) && ZOE_GEMINI_API_KEY ) {
-        return ZOE_GEMINI_API_KEY;
+// ─── Secure key storage ───────────────────────────────────────────────────────
+
+/**
+ * Encrypt a string using AUTH_KEY + AUTH_SALT as key material.
+ * Uses openssl_encrypt when available, base64 obfuscation as fallback.
+ *
+ * @param string $value Plain text to encrypt.
+ * @return string       Encrypted, base64-encoded ciphertext.
+ */
+function zoeaibot_encrypt( $value ) {
+    if ( ! $value ) return '';
+
+    // Use OpenSSL AES-256-CBC when available (PHP 7.4+, standard on all hosts)
+    if ( function_exists( 'openssl_encrypt' ) ) {
+        $key    = substr( hash( 'sha256', AUTH_KEY . AUTH_SALT, true ), 0, 32 );
+        $iv_len = openssl_cipher_iv_length( 'aes-256-cbc' );
+        $iv     = openssl_random_pseudo_bytes( $iv_len );
+        $cipher = openssl_encrypt( $value, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv );
+        return base64_encode( $iv . $cipher );
     }
-    // Backward-compat constant name
-    if ( defined( 'ZOE_OPENAI_API_KEY' ) && ZOE_OPENAI_API_KEY ) {
-        return ZOE_OPENAI_API_KEY;
+
+    // Fallback: simple XOR obfuscation (better than plaintext; not true encryption)
+    $key    = AUTH_KEY . AUTH_SALT;
+    $klen   = strlen( $key );
+    $out    = '';
+    $vlen   = strlen( $value );
+    for ( $i = 0; $i < $vlen; $i++ ) {
+        $out .= chr( ord( $value[ $i ] ) ^ ord( $key[ $i % $klen ] ) );
     }
+    return base64_encode( 'xor:' . $out );
+}
+
+/**
+ * Decrypt a value previously encrypted by zoeaibot_encrypt().
+ *
+ * @param string $stored Encrypted, base64-encoded ciphertext.
+ * @return string        Decrypted plain text.
+ */
+function zoeaibot_decrypt( $stored ) {
+    if ( ! $stored ) return '';
+
+    $decoded = base64_decode( $stored, true );
+    if ( $decoded === false ) return '';
+
+    // XOR fallback
+    if ( strncmp( $decoded, 'xor:', 4 ) === 0 ) {
+        $data   = substr( $decoded, 4 );
+        $key    = AUTH_KEY . AUTH_SALT;
+        $klen   = strlen( $key );
+        $out    = '';
+        $dlen   = strlen( $data );
+        for ( $i = 0; $i < $dlen; $i++ ) {
+            $out .= chr( ord( $data[ $i ] ) ^ ord( $key[ $i % $klen ] ) );
+        }
+        return $out;
+    }
+
+    // OpenSSL
+    if ( function_exists( 'openssl_decrypt' ) ) {
+        $key    = substr( hash( 'sha256', AUTH_KEY . AUTH_SALT, true ), 0, 32 );
+        $iv_len = openssl_cipher_iv_length( 'aes-256-cbc' );
+        if ( strlen( $decoded ) <= $iv_len ) return '';
+        $iv     = substr( $decoded, 0, $iv_len );
+        $cipher = substr( $decoded, $iv_len );
+        $plain  = openssl_decrypt( $cipher, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv );
+        return ( $plain === false ) ? '' : $plain;
+    }
+
+    return '';
+}
+
+/**
+ * Mask an API key for display: show first 8 and last 4 chars only.
+ * e.g. "AIzaSyBt..." → "AIzaSyBt••••••••••••3kXq"
+ *
+ * @param string $key
+ * @return string
+ */
+function zoeaibot_mask_key( $key ) {
+    if ( ! $key ) return '';
+    $len = strlen( $key );
+    if ( $len <= 12 ) return str_repeat( '•', $len );
+    return substr( $key, 0, 8 ) . str_repeat( '•', max( 4, $len - 12 ) ) . substr( $key, -4 );
+}
+
+/**
+ * Retrieve the active Gemini API key.
+ * Priority: wp-config constant → decrypted DB value.
+ *
+ * @return string
+ */
+function zoeaibot_get_api_key() {
+    // 1. wp-config constants (never stored in DB)
+    foreach ( array( 'ZOE_GEMINI_API_KEY', 'ZOE_OPENAI_API_KEY' ) as $const ) {
+        if ( defined( $const ) && constant( $const ) ) {
+            return constant( $const );
+        }
+    }
+
+    // 2. Encrypted value in DB
     $opts = get_option( 'zoeaibot_options', array() );
-    if ( ! empty( $opts['gemini_api_key'] ) ) {
-        return $opts['gemini_api_key'];
+    if ( ! empty( $opts['api_key_enc'] ) ) {
+        return zoeaibot_decrypt( $opts['api_key_enc'] );
     }
+
+    // 3. Legacy plain-text field (migrated on next save)
     if ( ! empty( $opts['openai_api_key'] ) ) {
         return $opts['openai_api_key'];
     }
+
     return '';
 }
+
+// Keep old function name as alias for any code still calling it
+function zoeaibot_get_openai_key() { return zoeaibot_get_api_key(); }
+
+// ─── Gemini helpers ───────────────────────────────────────────────────────────
 
 function zoeaibot_gemini_normalize_model( $model ) {
     $model = trim( (string) $model );
@@ -37,25 +137,22 @@ function zoeaibot_gemini_normalize_model( $model ) {
 
 /**
  * Low-level POST to the Gemini REST API.
- * $endpoint must start with '/', e.g. '/models/gemini-2.5-flash:generateContent'
  *
- * @param string $endpoint
+ * @param string $endpoint  e.g. '/models/gemini-3.1-flash-lite:generateContent'
  * @param array  $payload
  * @return array|WP_Error
  */
 function zoeaibot_openai_post( $endpoint, $payload ) {
-    $api_key = zoeaibot_get_openai_key();
+    $api_key = zoeaibot_get_api_key();
     if ( ! $api_key ) {
         return new WP_Error(
             'zoeaibot_no_key',
-            'Gemini API key not configured. Define ZOE_GEMINI_API_KEY in wp-config.php.',
+            'Gemini API key not configured. Add it in Zoe AI Bot → Settings.',
             array( 'status' => 500 )
         );
     }
 
-    $base = 'https://generativelanguage.googleapis.com/v1beta';
-    $url  = $base . $endpoint;
-
+    $url  = 'https://generativelanguage.googleapis.com/v1beta' . $endpoint;
     $args = array(
         'timeout' => 60,
         'headers' => array(
@@ -73,12 +170,11 @@ function zoeaibot_openai_post( $endpoint, $payload ) {
     $json = json_decode( $body, true );
 
     if ( $code < 200 || $code >= 300 ) {
-        $msg = 'Gemini error. HTTP ' . $code;
-        if ( is_array( $json ) ) {
-            if ( ! empty( $json['error']['message'] ) ) $msg = $json['error']['message'];
-            elseif ( ! empty( $json['message'] ) )      $msg = $json['message'];
+        $msg = 'Gemini API error (HTTP ' . $code . ').';
+        if ( is_array( $json ) && ! empty( $json['error']['message'] ) ) {
+            $msg = sanitize_text_field( $json['error']['message'] );
         }
-        return new WP_Error( 'zoeaibot_gemini_error', $msg, array( 'status' => 500, 'http_code' => $code, 'raw' => $body ) );
+        return new WP_Error( 'zoeaibot_gemini_error', $msg, array( 'status' => 500, 'http_code' => $code ) );
     }
 
     return is_array( $json ) ? $json : array();
@@ -86,7 +182,6 @@ function zoeaibot_openai_post( $endpoint, $payload ) {
 
 /**
  * Batch-embed texts using a specific task type.
- * Returns an OpenAI-shaped array: [ 'data' => [ ['embedding' => [...]], ... ] ]
  *
  * @param array  $texts
  * @param string $model
@@ -127,7 +222,7 @@ function zoeaibot_embed_texts_with_task( $texts, $model, $taskType ) {
 
         $embs = isset( $resp['embeddings'] ) ? $resp['embeddings'] : null;
         if ( ! is_array( $embs ) ) {
-            return new WP_Error( 'zoeaibot_bad_embeddings', 'Unexpected embeddings response from Gemini.', array( 'status' => 500 ) );
+            return new WP_Error( 'zoeaibot_bad_embeddings', 'Unexpected embeddings response.', array( 'status' => 500 ) );
         }
 
         foreach ( $embs as $e ) {
@@ -158,12 +253,11 @@ function zoeaibot_embed_texts( $texts, $model ) {
 
 /**
  * Call the Gemini generateContent endpoint.
- * Returns an OpenAI-shaped array: [ 'output_text' => '...', 'raw' => [...] ]
  *
  * @param string $model
  * @param string $system
  * @param string $developer
- * @param array  $messages   [ ['role'=>'user|assistant','content'=>'...'], ... ]
+ * @param array  $messages
  * @param int    $max_output_tokens
  * @return array|WP_Error
  */
@@ -189,10 +283,9 @@ function zoeaibot_generate_answer( $model, $system, $developer, $messages, $max_
         $contents[] = array( 'role' => 'user', 'parts' => array( array( 'text' => 'Hello' ) ) );
     }
 
-    $sys_text = trim( (string) $system );
-    $dev_text = trim( (string) $developer );
-    $sys_all  = $sys_text;
-    if ( $dev_text ) $sys_all .= "\n\n" . $dev_text;
+    $sys_all = trim( (string) $system );
+    $dev     = trim( (string) $developer );
+    if ( $dev ) $sys_all .= "\n\n" . $dev;
 
     $payload = array(
         'system_instruction' => array( 'parts' => array( array( 'text' => $sys_all ) ) ),
@@ -226,7 +319,6 @@ function zoeaibot_extract_output_text( $resp_json ) {
     if ( ! empty( $resp_json['output_text'] ) && is_string( $resp_json['output_text'] ) ) {
         return $resp_json['output_text'];
     }
-    // Legacy OpenAI-shaped fallback
     $out = '';
     if ( ! empty( $resp_json['output'] ) && is_array( $resp_json['output'] ) ) {
         foreach ( $resp_json['output'] as $item ) {

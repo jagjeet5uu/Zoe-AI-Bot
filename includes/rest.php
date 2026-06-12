@@ -187,18 +187,36 @@ function zoeaibot_rest_chat( WP_REST_Request $req ) {
         return new WP_Error( 'zoeaibot_no_message', 'Missing message.', array( 'status' => 400 ) );
     }
 
+    // Hard cap on message length — prevents token abuse (1,000 chars ≈ ~250 tokens)
+    if ( function_exists( 'mb_strlen' ) ) {
+        if ( mb_strlen( $message ) > 1000 ) {
+            $message = mb_substr( $message, 0, 1000 );
+        }
+    } elseif ( strlen( $message ) > 1000 ) {
+        $message = substr( $message, 0, 1000 );
+    }
+
+    // Hard cap on history array size — prevents history-stuffing attacks
+    if ( count( $history ) > 20 ) {
+        $history = array_slice( $history, -20 );
+    }
+
     // Sanitise and truncate history to last 6 turns
     $msgs = array();
     foreach ( array_slice( $history, -6 ) as $h ) {
         if ( ! is_array( $h ) ) continue;
         $role    = ( isset( $h['role'] ) && $h['role'] === 'assistant' ) ? 'assistant' : 'user';
         $content = isset( $h['content'] ) ? sanitize_text_field( $h['content'] ) : '';
+        // Cap each history turn too
+        if ( function_exists( 'mb_strlen' ) && mb_strlen( $content ) > 2000 ) {
+            $content = mb_substr( $content, 0, 2000 );
+        }
         if ( $content === '' ) continue;
         $msgs[] = array( 'role' => $role, 'content' => $content );
     }
     $msgs[] = array( 'role' => 'user', 'content' => $message );
 
-    $answer_model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-2.5-flash';
+    $answer_model = ! empty( $opts['answer_model'] ) ? $opts['answer_model'] : 'gemini-3.1-flash-lite';
     $embed_model  = ! empty( $opts['embed_model'] )  ? $opts['embed_model']  : 'gemini-embedding-001';
     $top_k        = isset( $opts['top_k'] )               ? (int)   $opts['top_k']               : 8;
     $threshold    = isset( $opts['similarity_threshold'] ) ? (float) $opts['similarity_threshold'] : 0.73;

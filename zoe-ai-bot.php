@@ -3,7 +3,7 @@
  * Plugin Name: Zoe AI Bot
  * Plugin URI:  https://github.com/zionclouds/zoe-ai-bot
  * Description: AI-powered Q&A chatbot for WordPress. Indexes your site content with RAG (semantic search), answers visitor questions using Google Gemini, and captures leads — with a fast, soft-modern chat widget.
- * Version:     0.7.0
+ * Version:     0.8.0
  * Author:      Zionai
  * Author URI:  https://zionclouds.com
  * License:     GPLv2 or later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'ZOEAIBOT_VERSION',    '0.7.0' );
+define( 'ZOEAIBOT_VERSION',    '0.8.0' );
 define( 'ZOEAIBOT_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ZOEAIBOT_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -75,11 +75,11 @@ function zoeaibot_maybe_migrate_options() {
         $changed = true;
     }
 
-    // Model defaults — migrate stale values to current Gemini models
-    $stale_answer  = array( 'gemini-1.5-flash', 'gpt-5-mini', '' );
+    // Model defaults — migrate stale/old values to current recommended models
+    $stale_answer  = array( 'gemini-1.5-flash', 'gpt-5-mini', 'gemini-2.5-flash', '' );
     $stale_embed   = array( 'text-embedding-3-small', '' );
     if ( empty( $opts['answer_model'] ) || in_array( $opts['answer_model'], $stale_answer, true ) ) {
-        $opts['answer_model'] = 'gemini-2.5-flash';
+        $opts['answer_model'] = 'gemini-3.1-flash-lite';
         $changed = true;
     }
     if ( empty( $opts['embed_model'] ) || in_array( $opts['embed_model'], $stale_embed, true ) ) {

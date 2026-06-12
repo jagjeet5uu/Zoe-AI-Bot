@@ -84,7 +84,7 @@ function zoeaibot_install() {
         'brand_name'          => 'Zionai',
         'brand_logo_url'      => 'https://zionai.com/wp-content/themes/zion/img/logo.svg',
         'chat_icon_url'       => 'https://zionclouds.com/wp-content/uploads/2026/02/chatbot.png',
-        'answer_model'        => 'gemini-2.5-flash',
+        'answer_model'        => 'gemini-3.1-flash-lite',
         'embed_model'         => 'gemini-embedding-001',
         'top_k'               => 10,
         'similarity_threshold'=> 0.62,
