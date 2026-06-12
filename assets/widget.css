@@ -128,25 +128,39 @@
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 18px 16px 8px;
+  padding: 18px 14px 8px;  /* slightly tighter horizontal padding */
   display: flex; flex-direction: column; gap: 12px;
   background:
     radial-gradient(120% 80% at 50% 0%, var(--z-elev) 0%, var(--z-panel) 60%);
   scroll-behavior: smooth;
   overscroll-behavior: contain;
+  box-sizing: border-box;
+  min-width: 0;
 }
 .zoeaibot-body::-webkit-scrollbar { width: 5px; }
 .zoeaibot-body::-webkit-scrollbar-thumb { background: var(--z-border); border-radius: 5px; }
 .zoeaibot-body::-webkit-scrollbar-track { background: transparent; }
 
 /* ── Messages ──────────────────────────────────────────────────────────── */
-.zoeaibot-msg { display: flex; animation: zoeaibot-in .26s cubic-bezier(.22,1,.36,1); }
+.zoeaibot-msg {
+  display: flex;
+  flex-direction: column;  /* stack row + feedback vertically */
+  animation: zoeaibot-in .26s cubic-bezier(.22,1,.36,1);
+  /* ensure nothing bleeds outside the panel body */
+  min-width: 0;
+  max-width: 100%;
+}
 @keyframes zoeaibot-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
-.zoeaibot-row { display: flex; align-items: flex-end; gap: 9px; max-width: 90%; }
-.zoeaibot-msg.user  { justify-content: flex-end; }
-.zoeaibot-msg.user  .zoeaibot-row { flex-direction: row-reverse; margin-left: auto; }
-.zoeaibot-msg.assistant { justify-content: flex-start; }
+.zoeaibot-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  max-width: 88%;
+  min-width: 0;
+}
+.zoeaibot-msg.user  .zoeaibot-row { margin-left: auto; flex-direction: row-reverse; }
+.zoeaibot-msg.assistant .zoeaibot-row { margin-right: auto; }
 
 .zoeaibot-av {
   width: 30px; height: 30px; flex: 0 0 30px;
@@ -316,9 +330,16 @@ body.zoeaibot-lock { overflow: hidden !important; }
 
 /* ── Feedback (thumbs up/down) ─────────────────────────────────────────── */
 .zoeaibot-fb {
-  display: flex; align-items: center; gap: 6px;
-  margin: 4px 0 2px 39px;   /* align under bubble, past the avatar */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* indent past the avatar (30px avatar + 9px gap = 39px) */
+  padding-left: 39px;
+  margin-top: 2px;
   animation: zoeaibot-in .26s ease;
+  /* never overflow the panel */
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .zoeaibot-fb-btn {
   width: 28px; height: 28px;

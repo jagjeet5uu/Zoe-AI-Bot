@@ -418,7 +418,18 @@ function zoeaibot_admin_page() {
     global $wpdb;
     $t             = zoeaibot_tables();
     $chunk_count   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$t['chunks']} WHERE embedding IS NOT NULL" );
-    echo '<p style="margin-bottom:12px;">Currently <strong>' . number_format( $chunk_count ) . '</strong> chunk(s) indexed.</p>';
+
+    // Show a clear status indicator
+    if ( $chunk_count === 0 ) {
+        echo '<div style="padding:10px 14px;background:#fff8e1;border:1px solid #f6c90e;border-left:4px solid #f6c90e;border-radius:6px;margin-bottom:14px;max-width:700px;">';
+        echo '<strong>⚠️ Not indexed yet</strong> — The bot is answering "I don\'t know" because no content is indexed. ';
+        echo 'Select pages below, click <strong>Save selected pages</strong>, then click <strong>Index now</strong>.';
+        echo '</div>';
+    } else {
+        echo '<div style="padding:10px 14px;background:#f0fdf4;border:1px solid #86efac;border-left:4px solid #22c55e;border-radius:6px;margin-bottom:14px;max-width:700px;">';
+        echo '✅ <strong>' . number_format( $chunk_count ) . '</strong> chunk(s) indexed and ready.';
+        echo '</div>';
+    }
 
     echo '<form method="post" action="options.php" style="margin-bottom:16px;">';
     settings_fields( 'zoeaibot_settings' );
