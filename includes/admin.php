@@ -103,6 +103,25 @@ function zoeaibot_sanitize_options( $opts ) {
     $theme_val = isset( $opts['theme'] ) ? $opts['theme'] : 'light';
     $clean['theme'] = in_array( $theme_val, array( 'light', 'dark' ), true ) ? $theme_val : 'light';
 
+    // Accent colour — validate as hex colour
+    $accent = isset( $opts['accent_color'] ) ? trim( $opts['accent_color'] ) : '#6366f1';
+    $clean['accent_color'] = preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $accent ) ? $accent : '#6366f1';
+
+    // Bot bubble colour
+    $bot_bubble = isset( $opts['bot_bubble_color'] ) ? trim( $opts['bot_bubble_color'] ) : '#f1f3f9';
+    $clean['bot_bubble_color'] = preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $bot_bubble ) ? $bot_bubble : '#f1f3f9';
+
+    // Widget position
+    $pos = isset( $opts['widget_position'] ) ? $opts['widget_position'] : 'right';
+    $clean['widget_position'] = in_array( $pos, array( 'left', 'right' ), true ) ? $pos : 'right';
+
+    // Border radius preset
+    $br = isset( $opts['border_radius'] ) ? $opts['border_radius'] : 'rounded';
+    $clean['border_radius'] = in_array( $br, array( 'rounded', 'soft', 'sharp' ), true ) ? $br : 'rounded';
+
+    // Welcome message
+    $clean['welcome_message'] = sanitize_text_field( isset( $opts['welcome_message'] ) ? $opts['welcome_message'] : 'Hi! 👋 How can I help you today?' );
+
     // Indexed post IDs
     $ids = isset( $opts['indexed_post_ids'] ) ? $opts['indexed_post_ids'] : array();
     $ids = is_array( $ids ) ? array_map( 'intval', $ids ) : array();
@@ -326,6 +345,10 @@ function zoeaibot_admin_page() {
     echo '<p class="description">Shown in the widget header and AI responses.</p>';
     echo '</td></tr>';
 
+    echo '<tr><th scope="row">Welcome message</th><td>';
+    echo '<input type="text" class="large-text" name="zoeaibot_options[welcome_message]" value="' . esc_attr( isset( $opts['welcome_message'] ) ? $opts['welcome_message'] : 'Hi! 👋 How can I help you today?' ) . '">';
+    echo '</td></tr>';
+
     echo '<tr><th scope="row">Brand logo URL</th><td>';
     echo '<input type="url" class="large-text" name="zoeaibot_options[brand_logo_url]" value="' . esc_attr( isset( $opts['brand_logo_url'] ) ? $opts['brand_logo_url'] : '' ) . '">';
     echo '</td></tr>';
@@ -334,12 +357,126 @@ function zoeaibot_admin_page() {
     echo '<input type="url" class="large-text" name="zoeaibot_options[chat_icon_url]" value="' . esc_attr( isset( $opts['chat_icon_url'] ) ? $opts['chat_icon_url'] : '' ) . '">';
     echo '</td></tr>';
 
-    $theme = isset( $opts['theme'] ) ? $opts['theme'] : 'light';
+    // ── Appearance ───────────────────────────────────────────────────────────
+    echo '<tr><th colspan="2" style="padding-top:18px;padding-bottom:4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#646970;border-bottom:1px solid #dcdcde;">Appearance</th></tr>';
+
+    $accent      = isset( $opts['accent_color'] )     ? $opts['accent_color']     : '#6366f1';
+    $bot_bubble  = isset( $opts['bot_bubble_color'] ) ? $opts['bot_bubble_color'] : '#f1f3f9';
+    $pos         = isset( $opts['widget_position'] )  ? $opts['widget_position']  : 'right';
+    $br          = isset( $opts['border_radius'] )    ? $opts['border_radius']    : 'rounded';
+    $theme       = isset( $opts['theme'] )            ? $opts['theme']            : 'light';
+
+    echo '<tr><th scope="row">Accent colour</th><td>';
+    echo '<div style="display:flex;align-items:center;gap:10px;">';
+    echo '<input type="color" id="zoeaibot-accent-color" name="zoeaibot_options[accent_color]" value="' . esc_attr( $accent ) . '" style="width:50px;height:36px;border:1px solid #dcdcde;border-radius:6px;padding:2px;cursor:pointer;">';
+    echo '<input type="text" id="zoeaibot-accent-hex" value="' . esc_attr( $accent ) . '" style="width:90px;" class="regular-text" placeholder="#6366f1">';
+    echo '</div>';
+    echo '<p class="description">Header, FAB button, user bubbles, send button.</p>';
+    echo '</td></tr>';
+
+    echo '<tr><th scope="row">Bot bubble colour</th><td>';
+    echo '<div style="display:flex;align-items:center;gap:10px;">';
+    echo '<input type="color" id="zoeaibot-bot-bubble-color" name="zoeaibot_options[bot_bubble_color]" value="' . esc_attr( $bot_bubble ) . '" style="width:50px;height:36px;border:1px solid #dcdcde;border-radius:6px;padding:2px;cursor:pointer;">';
+    echo '<input type="text" id="zoeaibot-bot-bubble-hex" value="' . esc_attr( $bot_bubble ) . '" style="width:90px;" class="regular-text" placeholder="#f1f3f9">';
+    echo '</div>';
+    echo '<p class="description">Background of bot response bubbles.</p>';
+    echo '</td></tr>';
+
     echo '<tr><th scope="row">Theme</th><td>';
-    echo '<select name="zoeaibot_options[theme]">';
-    echo '<option value="light"' . selected( $theme, 'light', false ) . '>Light</option>';
-    echo '<option value="dark"'  . selected( $theme, 'dark',  false ) . '>Dark</option>';
+    echo '<select name="zoeaibot_options[theme]" id="zoeaibot-theme-select">';
+    echo '<option value="light"' . selected( $theme, 'light', false ) . '>☀️ Light</option>';
+    echo '<option value="dark"'  . selected( $theme, 'dark',  false ) . '>🌙 Dark</option>';
     echo '</select>';
+    echo '</td></tr>';
+
+    echo '<tr><th scope="row">Widget position</th><td>';
+    echo '<div style="display:flex;gap:12px;">';
+    foreach ( array( 'right' => '➡ Bottom right', 'left' => '⬅ Bottom left' ) as $val => $label ) {
+        echo '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">';
+        echo '<input type="radio" name="zoeaibot_options[widget_position]" value="' . esc_attr( $val ) . '" ' . checked( $pos, $val, false ) . '>';
+        echo esc_html( $label );
+        echo '</label>';
+    }
+    echo '</div>';
+    echo '</td></tr>';
+
+    echo '<tr><th scope="row">Border radius</th><td>';
+    echo '<div style="display:flex;gap:12px;">';
+    $br_opts = array( 'rounded' => '🔵 Rounded (22px)', 'soft' => '⬜ Soft (12px)', 'sharp' => '🔲 Sharp (6px)' );
+    foreach ( $br_opts as $val => $label ) {
+        echo '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">';
+        echo '<input type="radio" name="zoeaibot_options[border_radius]" value="' . esc_attr( $val ) . '" ' . checked( $br, $val, false ) . '>';
+        echo esc_html( $label );
+        echo '</label>';
+    }
+    echo '</div>';
+    echo '</td></tr>';
+
+    // ── Live preview ─────────────────────────────────────────────────────────
+    echo '<tr><th scope="row" style="vertical-align:top;padding-top:16px;">Preview</th><td>';
+    echo '<div id="zoeaibot-preview-wrap" style="display:inline-block;border:1px solid #dcdcde;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.1);font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',sans-serif;">';
+
+    echo '<div id="zoeaibot-preview-header" style="display:flex;align-items:center;gap:10px;padding:12px 14px;background:' . esc_attr( $accent ) . ';">';
+    echo '<div style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;font-size:14px;" id="zoeaibot-preview-initial">' . esc_html( strtoupper( substr( isset( $opts['brand_name'] ) ? $opts['brand_name'] : 'Z', 0, 1 ) ) ) . '</div>';
+    echo '<div><div style="font-weight:700;font-size:14px;color:#fff;" id="zoeaibot-preview-name">' . esc_html( isset( $opts['brand_name'] ) ? $opts['brand_name'] : 'Zionai' ) . '</div>';
+    echo '<div style="font-size:11px;color:rgba(255,255,255,.8);display:flex;align-items:center;gap:4px;"><span style="width:6px;height:6px;border-radius:50%;background:#4ade80;display:inline-block;"></span>Online</div></div>';
+    echo '</div>';
+
+    echo '<div style="padding:14px;background:' . ( $theme === 'dark' ? '#0d1117' : '#f8fafc' ) . ';width:260px;" id="zoeaibot-preview-body">';
+    echo '<div style="display:flex;gap:8px;align-items:flex-end;margin-bottom:10px;">';
+    echo '<div style="width:26px;height:26px;border-radius:50%;background:' . esc_attr( $accent ) . '22;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:' . esc_attr( $accent ) . ';">Z</div>';
+    echo '<div id="zoeaibot-preview-bot-bubble" style="padding:9px 12px;border-radius:14px 14px 14px 4px;background:' . esc_attr( $bot_bubble ) . ';font-size:13px;color:' . ( $theme === 'dark' ? '#e8ebf2' : '#1e2433' ) . ';max-width:180px;">Hi! How can I help you?</div>';
+    echo '</div>';
+    echo '<div style="display:flex;justify-content:flex-end;">';
+    echo '<div id="zoeaibot-preview-user-bubble" style="padding:9px 12px;border-radius:14px 14px 4px 14px;background:' . esc_attr( $accent ) . ';color:#fff;font-size:13px;">What do you offer?</div>';
+    echo '</div>';
+    echo '</div>';
+
+    echo '<div style="padding:10px 12px;border-top:1px solid #e2e8f0;background:' . ( $theme === 'dark' ? '#11161f' : '#fff' ) . ';display:flex;align-items:center;gap:8px;">';
+    echo '<div style="flex:1;background:' . ( $theme === 'dark' ? '#161c27' : '#f8fafc' ) . ';border:1px solid #e2e8f0;border-radius:20px;padding:8px 12px;font-size:12px;color:#9aa3b2;">Type a message…</div>';
+    echo '<div id="zoeaibot-preview-send" style="width:32px;height:32px;border-radius:10px;background:' . esc_attr( $accent ) . ';display:flex;align-items:center;justify-content:center;">▶</div>';
+    echo '</div>';
+    echo '</div>';
+
+    // JS for live preview sync
+    echo '
+<script>
+(function(){
+    function qs(id){ return document.getElementById(id); }
+    function syncPreview(){
+        var accent    = qs("zoeaibot-accent-color")    ? qs("zoeaibot-accent-color").value    : "#6366f1";
+        var botBubble = qs("zoeaibot-bot-bubble-color") ? qs("zoeaibot-bot-bubble-color").value : "#f1f3f9";
+        var theme     = qs("zoeaibot-theme-select")    ? qs("zoeaibot-theme-select").value    : "light";
+        var isDark    = theme === "dark";
+
+        if(qs("zoeaibot-preview-header"))     qs("zoeaibot-preview-header").style.background     = accent;
+        if(qs("zoeaibot-preview-user-bubble"))qs("zoeaibot-preview-user-bubble").style.background = accent;
+        if(qs("zoeaibot-preview-send"))       qs("zoeaibot-preview-send").style.background        = accent;
+        if(qs("zoeaibot-preview-bot-bubble")) {
+            qs("zoeaibot-preview-bot-bubble").style.background = botBubble;
+            qs("zoeaibot-preview-bot-bubble").style.color      = isDark ? "#e8ebf2" : "#1e2433";
+        }
+        if(qs("zoeaibot-preview-body")){
+            qs("zoeaibot-preview-body").style.background = isDark ? "#0d1117" : "#f8fafc";
+        }
+    }
+    // Sync colour pickers with hex inputs (bidirectional)
+    function bindColorPair(pickerId, hexId){
+        var picker = qs(pickerId), hex = qs(hexId);
+        if(!picker||!hex) return;
+        picker.addEventListener("input", function(){ hex.value = picker.value; syncPreview(); });
+        hex.addEventListener("input", function(){
+            if(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(hex.value)){
+                picker.value = hex.value; syncPreview();
+            }
+        });
+    }
+    bindColorPair("zoeaibot-accent-color",     "zoeaibot-accent-hex");
+    bindColorPair("zoeaibot-bot-bubble-color", "zoeaibot-bot-bubble-hex");
+    if(qs("zoeaibot-theme-select")) qs("zoeaibot-theme-select").addEventListener("change", syncPreview);
+})();
+</script>';
+
     echo '</td></tr>';
 
     // ── AI Model ─────────────────────────────────────────────────────────────

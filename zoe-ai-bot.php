@@ -3,7 +3,7 @@
  * Plugin Name: Zoe AI Bot
  * Plugin URI:  https://github.com/zionclouds/zoe-ai-bot
  * Description: AI-powered Q&A chatbot for WordPress. Indexes your site content with RAG (semantic search), answers visitor questions using Google Gemini, and captures leads — with a fast, soft-modern chat widget.
- * Version:     0.9.4
+ * Version:     1.0.0
  * Author:      Zionai
  * Author URI:  https://zionclouds.com
  * License:     GPLv2 or later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'ZOEAIBOT_VERSION',    '0.9.4' );
+define( 'ZOEAIBOT_VERSION',    '1.0.0' );
 define( 'ZOEAIBOT_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ZOEAIBOT_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -105,6 +105,45 @@ function zoeaibot_maybe_migrate_options() {
     }
 }
 
+// ─── Colour helpers ───────────────────────────────────────────────────────────
+
+/**
+ * Convert a hex colour to "R,G,B" string for use in rgba().
+ *
+ * @param string $hex  e.g. '#6366f1' or '#fff'
+ * @return string      e.g. '99,102,241'
+ */
+function zoeaibot_hex_to_rgb( $hex ) {
+    $hex = ltrim( $hex, '#' );
+    if ( strlen( $hex ) === 3 ) {
+        $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+    }
+    if ( strlen( $hex ) !== 6 ) return '99,102,241';
+    $r = hexdec( substr( $hex, 0, 2 ) );
+    $g = hexdec( substr( $hex, 2, 2 ) );
+    $b = hexdec( substr( $hex, 4, 2 ) );
+    return $r . ',' . $g . ',' . $b;
+}
+
+/**
+ * Darken a hex colour by subtracting a fixed amount from each channel.
+ *
+ * @param string $hex
+ * @param int    $amount  0–255
+ * @return string
+ */
+function zoeaibot_darken_hex( $hex, $amount = 20 ) {
+    $hex = ltrim( $hex, '#' );
+    if ( strlen( $hex ) === 3 ) {
+        $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
+    }
+    if ( strlen( $hex ) !== 6 ) return '#4f46e5';
+    $r = max( 0, hexdec( substr( $hex, 0, 2 ) ) - $amount );
+    $g = max( 0, hexdec( substr( $hex, 2, 2 ) ) - $amount );
+    $b = max( 0, hexdec( substr( $hex, 4, 2 ) ) - $amount );
+    return sprintf( '#%02x%02x%02x', $r, $g, $b );
+}
+
 // ─── Frontend asset enqueue ───────────────────────────────────────────────────
 
 add_action( 'wp_enqueue_scripts', 'zoeaibot_enqueue_widget' );
@@ -124,6 +163,64 @@ function zoeaibot_do_enqueue_widget( $opts ) {
         array(),
         ZOEAIBOT_VERSION
     );
+
+    // ── Custom CSS overrides ──────────────────────────────────────────────────
+    $accent       = ! empty( $opts['accent_color'] )     ? $opts['accent_color']     : '#6366f1';
+    $bot_bubble   = ! empty( $opts['bot_bubble_color'] ) ? $opts['bot_bubble_color'] : '#f1f3f9';
+    $position     = ! empty( $opts['widget_position'] )  ? $opts['widget_position']  : 'right';
+    $br_preset    = ! empty( $opts['border_radius'] )    ? $opts['border_radius']    : 'rounded';
+    $theme        = ! empty( $opts['theme'] )            ? $opts['theme']            : 'light';
+
+    // Derive dark variant of accent (darken by ~10%)
+    $accent_dark = zoeaibot_darken_hex( $accent, 18 );
+    // Soft tint (accent at 12% opacity for hover states)
+    $accent_rgb  = zoeaibot_hex_to_rgb( $accent );
+    $accent_soft = 'rgba(' . $accent_rgb . ',.12)';
+
+    // Border radius map
+    $br_map = array(
+        'rounded' => '22px',
+        'soft'    => '12px',
+        'sharp'   => '6px',
+    );
+    $radius = isset( $br_map[ $br_preset ] ) ? $br_map[ $br_preset ] : '22px';
+
+    // Position
+    $pos_side  = ( $position === 'left' ) ? 'left' : 'right';
+    $opp_side  = ( $position === 'left' ) ? 'right' : 'left';
+
+    $custom_css = "
+.zoeaibot-root {
+    --z-accent:        {$accent};
+    --z-accent-dark:   {$accent_dark};
+    --z-accent-soft:   {$accent_soft};
+    --z-user-bubble:   linear-gradient(135deg,{$accent},{$accent_dark});
+    --z-bot-bubble:    {$bot_bubble};
+    --z-radius:        {$radius};
+    {$pos_side}: 22px;
+    {$opp_side}: auto;
+}
+.zoeaibot-panel {
+    border-radius: {$radius};
+    {$pos_side}: 0;
+    {$opp_side}: auto;
+    transform-origin: bottom {$pos_side};
+}
+@media (max-width: 520px) {
+    .zoeaibot-root  { {$pos_side}: 16px; {$opp_side}: auto; }
+    .zoeaibot-panel { border-radius: {$radius} {$radius} 0 0; }
+}";
+
+    // Dark theme override for bot bubble
+    if ( $theme === 'dark' ) {
+        $rgb = zoeaibot_hex_to_rgb( $bot_bubble );
+        // Use a slightly darker variant in dark mode
+        $dark_bot = zoeaibot_darken_hex( $bot_bubble, 20 );
+        $custom_css .= "\n.zoeaibot-root.dark { --z-bot-bubble: {$dark_bot}; }";
+    }
+
+    wp_add_inline_style( 'zoeaibot_widget_css', $custom_css );
+
     wp_enqueue_script(
         'zoeaibot_widget_js',
         ZOEAIBOT_PLUGIN_URL . 'assets/widget.js',
@@ -133,14 +230,16 @@ function zoeaibot_do_enqueue_widget( $opts ) {
     );
 
     $config = array(
-        'restBase'    => esc_url_raw( rest_url( 'zoeaibot/v1' ) ),
-        'nonce'       => wp_create_nonce( 'wp_rest' ),
-        'siteName'    => get_bloginfo( 'name' ),
-        'ctaText'     => isset( $opts['lead_cta_text'] )   ? $opts['lead_cta_text']   : 'Want a quick proposal / checklist? Leave your details and we\'ll send it.',
-        'brand'       => isset( $opts['brand_name'] )      ? $opts['brand_name']      : get_bloginfo( 'name' ),
-        'logoUrl'     => isset( $opts['brand_logo_url'] )  ? esc_url_raw( $opts['brand_logo_url'] ) : '',
-        'chatIconUrl' => ! empty( $opts['chat_icon_url'] ) ? esc_url_raw( $opts['chat_icon_url'] )  : 'https://zionclouds.com/wp-content/uploads/2026/02/chatbot.png',
-        'theme'       => isset( $opts['theme'] )           ? $opts['theme']           : 'light',
+        'restBase'       => esc_url_raw( rest_url( 'zoeaibot/v1' ) ),
+        'nonce'          => wp_create_nonce( 'wp_rest' ),
+        'siteName'       => get_bloginfo( 'name' ),
+        'ctaText'        => isset( $opts['lead_cta_text'] )    ? $opts['lead_cta_text']   : 'Want a quick proposal / checklist? Leave your details and we\'ll send it.',
+        'brand'          => isset( $opts['brand_name'] )       ? $opts['brand_name']      : get_bloginfo( 'name' ),
+        'logoUrl'        => isset( $opts['brand_logo_url'] )   ? esc_url_raw( $opts['brand_logo_url'] ) : '',
+        'chatIconUrl'    => ! empty( $opts['chat_icon_url'] )  ? esc_url_raw( $opts['chat_icon_url'] )  : '',
+        'theme'          => $theme,
+        'position'       => $position,
+        'welcomeMessage' => isset( $opts['welcome_message'] )  ? $opts['welcome_message'] : 'Hi! 👋 How can I help you today?',
     );
 
     wp_add_inline_script( 'zoeaibot_widget_js', 'window.ZOEAIBOT_CONFIG=' . wp_json_encode( $config ) . ';', 'before' );

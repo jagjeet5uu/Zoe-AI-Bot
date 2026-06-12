@@ -12,13 +12,15 @@
   "use strict";
 
   var cfg         = window.ZOEAIBOT_CONFIG || {};
-  var restBase    = cfg.restBase    || "/wp-json/zoeaibot/v1";
-  var nonce       = cfg.nonce       || "";
-  var brand       = cfg.brand       || "Assistant";
-  var logoUrl     = cfg.logoUrl     || "";
-  var chatIconUrl = cfg.chatIconUrl || "";
-  var ctaText     = cfg.ctaText     || "Leave your details and we'll get back to you.";
-  var theme       = cfg.theme       || "light";
+  var restBase    = cfg.restBase       || "/wp-json/zoeaibot/v1";
+  var nonce       = cfg.nonce          || "";
+  var brand       = cfg.brand          || "Assistant";
+  var logoUrl     = cfg.logoUrl        || "";
+  var chatIconUrl = cfg.chatIconUrl    || "";
+  var ctaText     = cfg.ctaText        || "Leave your details and we'll get back to you.";
+  var theme       = cfg.theme          || "light";
+  var position    = cfg.position       || "right";
+  var welcomeText = cfg.welcomeMessage || ("Hi! I can help you with questions about " + brand + ". What would you like to know?");
 
   // Common headers for all API requests
   function apiHeaders() {
@@ -81,13 +83,6 @@
   }
   if (!state.sessionId) state.sessionId = makeSessionId();
 
-  var welcomeText = "Hi! I can help you with questions about " + brand + ". What would you like to know?";
-
-  // Drop a stale stored welcome (older versions saved it into history)
-  while (state.history.length && state.history[0].role === "assistant" && state.history[0].content === welcomeText) {
-    state.history.shift();
-  }
-
   var SUGGESTED = [
     "What services do you offer?",
     "How can I get a quote?",
@@ -132,7 +127,7 @@
   function ensureUI() {
     if (document.getElementById("zoeaibot-root")) return;
 
-    var root    = el("div", { id: "zoeaibot-root", class: "zoeaibot-root " + theme });
+    var root    = el("div", { id: "zoeaibot-root", class: "zoeaibot-root " + theme + " pos-" + position });
     var overlay = el("div", { class: "zoeaibot-overlay", "aria-hidden": "true" });
 
     // Floating button
