@@ -130,11 +130,12 @@
             indexBtn.disabled = true;
             indexBtn.textContent = "💾 Saving…";
             if (prog)    prog.style.display = "block";
-            if (progMsg) progMsg.textContent = "Saving selection…";
+            if (progMsg) progMsg.textContent = "Saving your selection…";
             setBar(0);
             if (progBar) progBar.style.background = "#2271b1";
             if (spinner) spinner.style.animationPlayState = "running";
 
+            // Collect selected post IDs from the form
             var form = document.getElementById("zoeaibot-page-form");
             if (!form) {
                 if (progMsg) progMsg.textContent = "❌ Form not found.";
@@ -142,42 +143,67 @@
                 return;
             }
 
-            var xhr = new XMLHttpRequest();
-            xhr.open("POST", form.action, true);
-            xhr.withCredentials = true;
-            xhr.onloadend = function () {
-                indexBtn.textContent = "⏳ Starting…";
-                if (progMsg) progMsg.textContent = "Queuing pages for background indexing…";
+            var selectedIds = [];
+            form.querySelectorAll(".zoeaibot-page-cb:checked").forEach(function (cb) {
+                selectedIds.push(parseInt(cb.value, 10));
+            });
 
-                fetch(api + "/index-async", {
-                    method: "POST",
-                    headers: apiHeaders(),
-                    credentials: "same-origin"
-                })
-                .then(function (r) { return r.json(); })
-                .then(function (d) {
-                    if (!d.ok) {
-                        if (progMsg) progMsg.textContent = "❌ " + (d.message || "Failed to start.");
-                        setBar(100, "#d63638");
-                        if (spinner) spinner.style.animationPlayState = "paused";
-                        indexBtn.disabled = false;
-                        indexBtn.textContent = "⚡ Save & Index now";
-                        return;
-                    }
-                    // Queued successfully — now poll for progress
-                    if (progMsg) progMsg.textContent = d.message || "Indexing in background…";
-                    indexBtn.textContent = "⏳ Indexing…";
-                    pollTimer = setInterval(pollProgress, 2000);
-                })
-                .catch(function () {
-                    if (progMsg) progMsg.textContent = "❌ Network error. Please try again.";
+            var selectedTypes = [];
+            form.querySelectorAll(".zoeaibot-type-cb:checked").forEach(function (cb) {
+                selectedTypes.push(cb.value);
+            });
+
+            // Step 1 — save selection via our own REST endpoint (guaranteed DB write)
+            fetch(api + "/save-selection", {
+                method: "POST",
+                headers: apiHeaders(),
+                credentials: "same-origin",
+                body: JSON.stringify({ post_ids: selectedIds, post_types: selectedTypes })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (saveResult) {
+                if (!saveResult.ok) {
+                    throw new Error("Save failed");
+                }
+                if (progMsg) progMsg.textContent = "Saved " + saveResult.saved_ids + " pages. Starting indexing…";
+
+                if (saveResult.saved_ids === 0) {
+                    if (progMsg) progMsg.textContent = "❌ No pages selected. Please check at least one page.";
                     setBar(100, "#d63638");
                     if (spinner) spinner.style.animationPlayState = "paused";
                     indexBtn.disabled = false;
                     indexBtn.textContent = "⚡ Save & Index now";
-                });
-            };
-            xhr.send(new FormData(form));
+                    return;
+                }
+
+                // Step 2 — enqueue index (selection is now confirmed in DB)
+                indexBtn.textContent = "⏳ Indexing…";
+                return fetch(api + "/index-async", {
+                    method: "POST",
+                    headers: apiHeaders(),
+                    credentials: "same-origin"
+                }).then(function (r) { return r.json(); });
+            })
+            .then(function (d) {
+                if (!d || !d.ok) {
+                    if (progMsg) progMsg.textContent = "❌ " + ((d && d.message) || "Failed to start indexing.");
+                    setBar(100, "#d63638");
+                    if (spinner) spinner.style.animationPlayState = "paused";
+                    indexBtn.disabled = false;
+                    indexBtn.textContent = "⚡ Save & Index now";
+                    return;
+                }
+                // Queued — start polling
+                if (progMsg) progMsg.textContent = d.message || "Indexing " + d.queued + " pages in background…";
+                pollTimer = setInterval(pollProgress, 2000);
+            })
+            .catch(function (err) {
+                if (progMsg) progMsg.textContent = "❌ Error: " + (err && err.message ? err.message : "Please try again.");
+                setBar(100, "#d63638");
+                if (spinner) spinner.style.animationPlayState = "paused";
+                indexBtn.disabled = false;
+                indexBtn.textContent = "⚡ Save & Index now";
+            });
         });
     }
 

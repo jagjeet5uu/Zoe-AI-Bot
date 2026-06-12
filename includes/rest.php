@@ -142,6 +142,11 @@ add_action( 'rest_api_init', function () {
         'permission_callback' => function () { return current_user_can( 'manage_options' ); },
         'callback'            => 'zoeaibot_rest_index_async',
     ) );
+    register_rest_route( 'zoeaibot/v1', '/save-selection', array(
+        'methods'             => 'POST',
+        'permission_callback' => function () { return current_user_can( 'manage_options' ); },
+        'callback'            => 'zoeaibot_rest_save_selection',
+    ) );
     register_rest_route( 'zoeaibot/v1', '/index-progress', array(
         'methods'             => 'GET',
         'permission_callback' => function () { return current_user_can( 'manage_options' ); },
@@ -531,6 +536,40 @@ function zoeaibot_rest_feedback( WP_REST_Request $req ) {
 }
 
 // ─── Admin: async index ───────────────────────────────────────────────────────
+
+/**
+ * POST /wp-json/zoeaibot/v1/save-selection
+ * Saves indexed_post_ids and indexed_post_types to options.
+ * Returns only AFTER the DB write is confirmed — so the caller
+ * can safely fire /index-async immediately after.
+ */
+function zoeaibot_rest_save_selection( WP_REST_Request $req ) {
+    $body  = $req->get_json_params();
+
+    // Post IDs
+    $ids_raw = isset( $body['post_ids'] ) && is_array( $body['post_ids'] )
+        ? $body['post_ids'] : array();
+    $ids = array_values( array_filter( array_map( 'intval', $ids_raw ), function( $x ) { return $x > 0; } ) );
+
+    // Post types
+    $types_raw = isset( $body['post_types'] ) && is_array( $body['post_types'] )
+        ? $body['post_types'] : array( 'page' );
+    $types = array_values( array_filter( array_map( 'sanitize_key', $types_raw ) ) );
+    if ( empty( $types ) ) $types = array( 'page' );
+
+    // Update options — this is synchronous, DB write completes before we return
+    $opts = get_option( 'zoeaibot_options', array() );
+    if ( ! is_array( $opts ) ) $opts = array();
+    $opts['indexed_post_ids']   = $ids;
+    $opts['indexed_post_types'] = $types;
+    $saved = update_option( 'zoeaibot_options', $opts );
+
+    return new WP_REST_Response( array(
+        'ok'        => true,
+        'saved_ids' => count( $ids ),
+        'types'     => $types,
+    ), 200 );
+}
 
 /**
  * POST /wp-json/zoeaibot/v1/index-async
