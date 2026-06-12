@@ -92,7 +92,6 @@ function zoeaibot_install() {
         'lead_cta_text'       => 'Get our Cloud Readiness Checklist + a quick proposal. Share your details and we\'ll send it.',
         'lead_notify_email'   => get_option( 'admin_email' ),
         'lead_magnet_url'     => '',
-        'indexed_post_ids'    => array(),
         'rate_limit_per_hour' => 60,
         'theme'               => 'light',
         'accent_color'        => '#6366f1',
@@ -103,9 +102,28 @@ function zoeaibot_install() {
         'auto_reindex_schedule' => 'daily',
         'auto_reindex_time'   => '16:00',
         'auto_reindex_tz'     => 'Asia/Kolkata',
+        'indexed_post_types'  => array( 'page', 'post' ),
+        // Auto-select all currently published pages + posts
+        'indexed_post_ids'    => zoeaibot_get_all_published_ids(),
     );
 
     if ( ! get_option( 'zoeaibot_options' ) ) {
         add_option( 'zoeaibot_options', $defaults );
     }
+}
+
+/**
+ * Get IDs of all currently published pages and posts.
+ * Used to pre-select content on fresh install.
+ *
+ * @return array
+ */
+function zoeaibot_get_all_published_ids() {
+    $ids = get_posts( array(
+        'post_type'      => array( 'page', 'post' ),
+        'post_status'    => 'publish',
+        'posts_per_page' => 500,
+        'fields'         => 'ids',
+    ) );
+    return array_map( 'intval', $ids ?: array() );
 }
