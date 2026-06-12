@@ -412,6 +412,7 @@ function zoeaibot_admin_page() {
 
     $selected     = isset( $opts['indexed_post_ids'] ) && is_array( $opts['indexed_post_ids'] ) ? $opts['indexed_post_ids'] : array();
     $selected_int = array_map( 'intval', $selected );
+    $total_pages  = count( $pages );
 
     // Count indexed chunks
     global $wpdb;
@@ -421,17 +422,61 @@ function zoeaibot_admin_page() {
 
     echo '<form method="post" action="options.php" style="margin-bottom:16px;">';
     settings_fields( 'zoeaibot_settings' );
-    echo '<div style="display:flex;flex-wrap:wrap;gap:10px;max-width:900px;margin-bottom:12px;">';
+
+    // ── Select All / Deselect All toolbar ──
+    $all_checked = ( count( $selected_int ) === $total_pages && $total_pages > 0 );
+    echo '<div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;padding:10px 14px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:6px;max-width:900px;">';
+    echo '<label style="display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer;">';
+    echo '<input type="checkbox" id="zoeaibot-select-all" ' . checked( $all_checked, true, false ) . ' style="width:16px;height:16px;">';
+    echo 'Select all pages';
+    echo '</label>';
+    echo '<span style="color:#646970;font-size:13px;" id="zoeaibot-selected-count">';
+    echo count( $selected_int ) . ' of ' . $total_pages . ' selected';
+    echo '</span>';
+    echo '</div>';
+
+    echo '<div style="display:flex;flex-wrap:wrap;gap:10px;max-width:900px;margin-bottom:12px;" id="zoeaibot-page-list">';
 
     foreach ( $pages as $p ) {
         $checked = in_array( (int) $p->ID, $selected_int, true );
-        echo '<label style="min-width:260px;display:flex;gap:8px;align-items:flex-start;">';
-        echo '<input type="checkbox" name="zoeaibot_options[indexed_post_ids][]" value="' . (int) $p->ID . '" ' . checked( $checked, true, false ) . '>';
+        echo '<label style="min-width:260px;display:flex;gap:8px;align-items:flex-start;cursor:pointer;">';
+        echo '<input type="checkbox" class="zoeaibot-page-cb" name="zoeaibot_options[indexed_post_ids][]" value="' . (int) $p->ID . '" ' . checked( $checked, true, false ) . '>';
         echo '<span>' . esc_html( $p->post_title ) . '</span>';
         echo '</label>';
     }
 
     echo '</div>';
+
+    // Inline JS for the select-all toggle + live count
+    echo '<script>
+(function(){
+    var selectAll = document.getElementById("zoeaibot-select-all");
+    var countEl   = document.getElementById("zoeaibot-selected-count");
+    var list      = document.getElementById("zoeaibot-page-list");
+    var total     = ' . (int) $total_pages . ';
+
+    function updateCount(){
+        var checked = list.querySelectorAll(".zoeaibot-page-cb:checked").length;
+        countEl.textContent = checked + " of " + total + " selected";
+        selectAll.indeterminate = ( checked > 0 && checked < total );
+        selectAll.checked = ( checked === total );
+    }
+
+    selectAll.addEventListener("change", function(){
+        list.querySelectorAll(".zoeaibot-page-cb").forEach(function(cb){
+            cb.checked = selectAll.checked;
+        });
+        updateCount();
+    });
+
+    list.addEventListener("change", function(e){
+        if ( e.target && e.target.classList.contains("zoeaibot-page-cb") ) {
+            updateCount();
+        }
+    });
+})();
+</script>';
+
     submit_button( 'Save selected pages', 'secondary' );
     echo '</form>';
 

@@ -1,9 +1,12 @@
 === Zoe AI Bot ===
-Version: 0.8.0
+Version: 0.8.1
 Requires PHP: 7.4
 Tested up to PHP: 8.3
 
 == Changelog ==
+
+= 0.8.1 =
+* Added Select All / Deselect All checkbox with live selected-count display on the Index website pages section.
 
 = 0.8.0 =
 * Security: API key now stored AES-256-CBC encrypted in the database (encrypted with AUTH_KEY + AUTH_SALT). No more plain text in wp_options.
