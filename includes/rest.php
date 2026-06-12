@@ -29,14 +29,44 @@ function zoeaibot_rate_limit_ok( $key, $limit_per_hour ) {
 }
 
 /**
- * Verify the request originates from the same site.
- * Falls back to permissive if headers are absent (some proxy setups).
+ * Get the real client IP, Cloudflare and common proxy aware.
+ *
+ * @return string
+ */
+function zoeaibot_get_client_ip() {
+    // Cloudflare
+    if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
+        return sanitize_text_field( $_SERVER['HTTP_CF_CONNECTING_IP'] );
+    }
+    // Standard proxy forwarding (take first IP only — leftmost is the client)
+    if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
+        $ips = explode( ',', $_SERVER['HTTP_X_FORWARDED_FOR'] );
+        return sanitize_text_field( trim( $ips[0] ) );
+    }
+    // AWS / other load balancers
+    if ( ! empty( $_SERVER['HTTP_X_REAL_IP'] ) ) {
+        return sanitize_text_field( $_SERVER['HTTP_X_REAL_IP'] );
+    }
+    return isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( $_SERVER['REMOTE_ADDR'] ) : 'unknown';
+}
+
+/**
+ * Verify the request has a valid WP REST nonce OR originates from the same site.
+ * Nonce check is primary (works for all clients that use wp_create_nonce).
+ * Origin fallback handles the case where nonce is absent (e.g. some proxy setups).
  *
  * @return bool
  */
 function zoeaibot_origin_ok() {
-    $origin  = isset( $_SERVER['HTTP_ORIGIN'] )   ? $_SERVER['HTTP_ORIGIN']   : '';
-    $referer = isset( $_SERVER['HTTP_REFERER'] )  ? $_SERVER['HTTP_REFERER']  : '';
+    // Primary: check WP REST nonce sent in X-WP-Nonce header
+    $nonce = isset( $_SERVER['HTTP_X_WP_NONCE'] ) ? $_SERVER['HTTP_X_WP_NONCE'] : '';
+    if ( $nonce && wp_verify_nonce( $nonce, 'wp_rest' ) ) {
+        return true;
+    }
+
+    // Fallback: same-origin check via Origin/Referer headers
+    $origin  = isset( $_SERVER['HTTP_ORIGIN'] )  ? $_SERVER['HTTP_ORIGIN']  : '';
+    $referer = isset( $_SERVER['HTTP_REFERER'] ) ? $_SERVER['HTTP_REFERER'] : '';
     $host    = wp_parse_url( home_url(), PHP_URL_HOST );
 
     foreach ( array( $origin, $referer ) as $v ) {
@@ -46,8 +76,9 @@ function zoeaibot_origin_ok() {
             return true;
         }
     }
-    // Allow if both headers are absent (no origin spoofing risk in that case)
-    return ( ! $origin && ! $referer );
+
+    // Deny if neither nonce nor matching origin/referer
+    return false;
 }
 
 /**
@@ -189,7 +220,7 @@ function zoeaibot_rest_chat( WP_REST_Request $req ) {
 
     $opts  = get_option( 'zoeaibot_options', array() );
     $limit = isset( $opts['rate_limit_per_hour'] ) ? (int) $opts['rate_limit_per_hour'] : 60;
-    $ip    = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
+    $ip    = zoeaibot_get_client_ip();
 
     if ( ! zoeaibot_rate_limit_ok( 'chat_' . $ip, $limit ) ) {
         return new WP_Error( 'zoeaibot_rate_limited', 'Rate limit exceeded. Please try again later.', array( 'status' => 429 ) );
@@ -376,7 +407,7 @@ function zoeaibot_rest_lead( WP_REST_Request $req ) {
 
     $opts  = get_option( 'zoeaibot_options', array() );
     $limit = isset( $opts['rate_limit_per_hour'] ) ? (int) $opts['rate_limit_per_hour'] : 60;
-    $ip    = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
+    $ip    = zoeaibot_get_client_ip();
 
     if ( ! zoeaibot_rate_limit_ok( 'lead_' . $ip, $limit ) ) {
         return new WP_Error( 'zoeaibot_rate_limited', 'Rate limit exceeded. Please try again later.', array( 'status' => 429 ) );
@@ -411,17 +442,29 @@ function zoeaibot_rest_lead( WP_REST_Request $req ) {
     $notify = ! empty( $opts['lead_notify_email'] ) ? $opts['lead_notify_email'] : get_option( 'admin_email' );
     $magnet = ! empty( $opts['lead_magnet_url'] )   ? esc_url_raw( $opts['lead_magnet_url'] ) : '';
 
+    // Validate notification address — prevents open relay if wp_options is tampered
+    if ( ! is_email( $notify ) ) {
+        $notify = get_option( 'admin_email' );
+    }
+
+    // Sanitise email body fields to strip newlines — prevents header injection
+    $safe_name        = str_replace( array( "\r", "\n" ), ' ', $name );
+    $safe_email       = str_replace( array( "\r", "\n" ), ' ', $email );
+    $safe_phone       = str_replace( array( "\r", "\n" ), ' ', $phone );
+    $safe_company     = str_replace( array( "\r", "\n" ), ' ', $company );
+    $safe_subject     = str_replace( array( "\r", "\n" ), ' ', 'New website chatbot lead — ' . $safe_name );
+
     // Notify admin
-    $subject = 'New website chatbot lead';
-    $msg     = "Name: $name\nEmail: $email\nPhone: $phone\nCompany: $company\nPage: $page_url\n\nRequirement:\n$requirement\n\nTranscript:\n$transcript\n";
+    $msg = "Name: {$safe_name}\nEmail: {$safe_email}\nPhone: {$safe_phone}\nCompany: {$safe_company}\nPage: {$page_url}\n\nRequirement:\n{$requirement}\n\nTranscript:\n{$transcript}\n";
     // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-    @wp_mail( $notify, $subject, $msg );
+    @wp_mail( $notify, $safe_subject, $msg );
 
     // Send lead magnet link to user
     if ( $magnet ) {
-        $brand_name  = ! empty( $opts['brand_name'] ) ? $opts['brand_name'] : get_bloginfo( 'name' );
-        $user_subject = 'Your resource from ' . $brand_name;
-        $user_msg     = "Hi $name,\n\nThanks for reaching out to $brand_name. Here is your resource:\n$magnet\n\nIf you'd like, reply with a good time to connect.\n\n— $brand_name";
+        $brand_name   = ! empty( $opts['brand_name'] ) ? $opts['brand_name'] : get_bloginfo( 'name' );
+        $safe_brand   = str_replace( array( "\r", "\n" ), ' ', $brand_name );
+        $user_subject = str_replace( array( "\r", "\n" ), ' ', 'Your resource from ' . $safe_brand );
+        $user_msg     = "Hi {$safe_name},\n\nThanks for reaching out to {$safe_brand}. Here is your resource:\n{$magnet}\n\nIf you'd like, reply with a good time to connect.\n\n— {$safe_brand}";
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
         @wp_mail( $email, $user_subject, $user_msg );
     }
@@ -443,7 +486,7 @@ function zoeaibot_rest_feedback( WP_REST_Request $req ) {
 
     $opts  = get_option( 'zoeaibot_options', array() );
     $limit = isset( $opts['rate_limit_per_hour'] ) ? (int) $opts['rate_limit_per_hour'] : 60;
-    $ip    = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : 'unknown';
+    $ip    = zoeaibot_get_client_ip();
 
     // Feedback is cheap; allow a higher ceiling than chat.
     if ( ! zoeaibot_rate_limit_ok( 'fb_' . $ip, max( $limit, 120 ) ) ) {

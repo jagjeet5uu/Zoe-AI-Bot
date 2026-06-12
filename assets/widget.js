@@ -13,11 +13,19 @@
 
   var cfg         = window.ZOEAIBOT_CONFIG || {};
   var restBase    = cfg.restBase    || "/wp-json/zoeaibot/v1";
+  var nonce       = cfg.nonce       || "";
   var brand       = cfg.brand       || "Assistant";
   var logoUrl     = cfg.logoUrl     || "";
   var chatIconUrl = cfg.chatIconUrl || "";
   var ctaText     = cfg.ctaText     || "Leave your details and we'll get back to you.";
   var theme       = cfg.theme       || "light";
+
+  // Common headers for all API requests
+  function apiHeaders() {
+    var h = { "Content-Type": "application/json" };
+    if (nonce) h["X-WP-Nonce"] = nonce;
+    return h;
+  }
 
   var REDUCED_MOTION = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -238,7 +246,7 @@
       try {
         fetch(restBase + "/feedback", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: apiHeaders(),
           body: JSON.stringify({
             rating: rating,
             question: question,
@@ -354,7 +362,7 @@
         status.textContent = "Sending…";
         fetch(restBase + "/lead", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: apiHeaders(),
           body: JSON.stringify({
             name: name.value.trim(), email: em, phone: phone.value.trim(),
             company: company.value.trim(), requirement: reqs.value.trim(),
@@ -410,7 +418,7 @@
 
       fetch(restBase + "/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: apiHeaders(),
         body: JSON.stringify({
           message: text,
           history: state.history.slice(0, -1),
