@@ -526,7 +526,7 @@ function zoeaibot_admin_page() {
         echo '</label>';
     }
     echo '</div>';
-    echo '<p style="margin:10px 0 0;font-size:12px;color:#646970;">Changing this updates the list of pages/posts below. Save, then click Index now.</p>';
+    echo '<p style="margin:10px 0 0;font-size:12px;color:#646970;">Select types, then click <strong>Save &amp; Index now</strong> below.</p>';
     echo '</div>';
 
     // ── Select all toolbar ───────────────────────────────────────────────────
@@ -553,13 +553,12 @@ function zoeaibot_admin_page() {
     }
     echo '</div>';
 
-    submit_button( 'Save selection', 'primary', 'submit', true, array( 'style' => 'margin-right:8px;' ) );
-    echo '</form>';
-
-    // ── Index now (AJAX) ─────────────────────────────────────────────────────
-    echo '<div style="margin-top:8px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;">';
-    echo '<button type="button" id="zoeaibot-index-btn" class="button button-primary button-large">⚡ Index now (create/update embeddings)</button>';
+    // ── Single "Save & Index" button ─────────────────────────────────────────
+    echo '<div style="margin-top:4px;">';
+    echo '<button type="button" id="zoeaibot-index-btn" class="button button-primary button-large">⚡ Save &amp; Index now</button>';
+    echo '<p style="margin:6px 0 0;font-size:12px;color:#646970;">Saves your selection and re-embeds the content in one click.</p>';
     echo '</div>';
+    echo '</form>';
 
     // Progress UI (hidden until indexing starts)
     echo '<div id="zoeaibot-progress" style="display:none;margin-top:16px;padding:14px 16px;background:#f0f6fc;border:1px solid #c3d9f0;border-radius:8px;max-width:780px;">';
@@ -647,32 +646,42 @@ function zoeaibot_admin_page() {
 
     if(indexBtn){
         indexBtn.addEventListener("click",function(){
-            indexBtn.disabled=true; indexBtn.textContent="⏳ Indexing…";
+            indexBtn.disabled=true; indexBtn.textContent="💾 Saving…";
             prog.style.display="block"; if(progBar) progBar.style.width="0%";
-            if(progMsg) progMsg.textContent="Starting…";
+            if(progMsg) progMsg.textContent="Saving selection…";
 
-            // Start progress polling immediately
-            pollTimer = setInterval(pollProgress, 1200);
+            // Step 1: submit the page-form (saves indexed_post_ids + types to options)
+            var form = document.getElementById("zoeaibot-page-form");
+            var formData = new FormData(form);
+            fetch(form.action, { method:"POST", body: formData })
+            .then(function(){ return true; })
+            .catch(function(){ return true; }) // even if it 302-redirects, proceed
+            .finally(function(){
+                // Step 2: fire the index
+                indexBtn.textContent="⏳ Indexing…";
+                if(progMsg) progMsg.textContent="Starting…";
+                pollTimer = setInterval(pollProgress, 1200);
 
-            fetch(zoeaibotAdmin.restUrl+"/index-async",{
-                method:"POST",
-                headers:{"Content-Type":"application/json","X-WP-Nonce":zoeaibotAdmin.nonce}
-            }).then(function(r){return r.json();}).then(function(d){
-                clearInterval(pollTimer);
-                if(d.ok){
-                    if(progMsg) progMsg.textContent="✅ "+d.message;
-                    if(progBar){ progBar.style.width="100%"; progBar.style.background="#1a9d54"; }
-                    setTimeout(function(){ window.location.reload(); },1200);
-                } else {
-                    if(progMsg) progMsg.textContent="❌ "+(d.message||"Indexing failed.");
+                fetch(zoeaibotAdmin.restUrl+"/index-async",{
+                    method:"POST",
+                    headers:{"Content-Type":"application/json","X-WP-Nonce":zoeaibotAdmin.nonce}
+                }).then(function(r){return r.json();}).then(function(d){
+                    clearInterval(pollTimer);
+                    if(d.ok){
+                        if(progMsg) progMsg.textContent="✅ "+d.message;
+                        if(progBar){ progBar.style.width="100%"; progBar.style.background="#1a9d54"; }
+                        setTimeout(function(){ window.location.reload(); },1200);
+                    } else {
+                        if(progMsg) progMsg.textContent="❌ "+(d.message||"Indexing failed.");
+                        if(progBar) progBar.style.background="#d63638";
+                        indexBtn.disabled=false; indexBtn.textContent="⚡ Save & Index now";
+                    }
+                }).catch(function(){
+                    clearInterval(pollTimer);
+                    if(progMsg) progMsg.textContent="❌ Network error — please try again.";
                     if(progBar) progBar.style.background="#d63638";
-                    indexBtn.disabled=false; indexBtn.textContent="⚡ Index now (create/update embeddings)";
-                }
-            }).catch(function(err){
-                clearInterval(pollTimer);
-                if(progMsg) progMsg.textContent="❌ Network error — please try again.";
-                if(progBar) progBar.style.background="#d63638";
-                indexBtn.disabled=false; indexBtn.textContent="⚡ Index now (create/update embeddings)";
+                    indexBtn.disabled=false; indexBtn.textContent="⚡ Save & Index now";
+                });
             });
         });
     }
