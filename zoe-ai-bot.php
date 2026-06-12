@@ -3,7 +3,7 @@
  * Plugin Name: Zoe AI Bot
  * Plugin URI:  https://github.com/zionclouds/zoe-ai-bot
  * Description: AI-powered Q&A chatbot for WordPress. Indexes your site content with RAG (semantic search), answers visitor questions using Google Gemini, and captures leads — with a fast, soft-modern chat widget.
- * Version:     0.9.1
+ * Version:     0.9.2
  * Author:      Zionai
  * Author URI:  https://zionclouds.com
  * License:     GPLv2 or later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'ZOEAIBOT_VERSION',    '0.9.1' );
+define( 'ZOEAIBOT_VERSION',    '0.9.2' );
 define( 'ZOEAIBOT_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ZOEAIBOT_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -78,6 +78,13 @@ function zoeaibot_maybe_migrate_options() {
     // auto_embed defaults to ON — fix installs where it was never explicitly set
     if ( ! isset( $opts['auto_embed'] ) ) {
         $opts['auto_embed'] = 1;
+        $changed = true;
+    }
+
+    // Migrate over-strict threshold values from old defaults (0.62, 0.73) to 0.45
+    $old_thresholds = array( '0.62', '0.73', 0.62, 0.73 );
+    if ( ! isset( $opts['similarity_threshold'] ) || in_array( $opts['similarity_threshold'], $old_thresholds, true ) ) {
+        $opts['similarity_threshold'] = 0.45;
         $changed = true;
     }
 

@@ -81,7 +81,7 @@ function zoeaibot_sanitize_options( $opts ) {
     $clean['answer_model']         = sanitize_text_field( isset( $opts['answer_model'] )    ? $opts['answer_model']    : 'gemini-2.5-flash' );
     $clean['embed_model']          = sanitize_text_field( isset( $opts['embed_model'] )     ? $opts['embed_model']     : 'gemini-embedding-001' );
     $clean['top_k']                = max( 1, min( 15, (int) ( isset( $opts['top_k'] )       ? $opts['top_k']           : 10 ) ) );
-    $clean['similarity_threshold'] = (float) ( isset( $opts['similarity_threshold'] )       ? $opts['similarity_threshold'] : 0.62 );
+    $clean['similarity_threshold'] = (float) ( isset( $opts['similarity_threshold'] )       ? $opts['similarity_threshold'] : 0.45 );
     $clean['max_output_tokens']    = max( 64, min( 2000, (int) ( isset( $opts['max_output_tokens'] ) ? $opts['max_output_tokens'] : 650 ) ) );
     $clean['lead_cta_text']        = sanitize_text_field( isset( $opts['lead_cta_text'] )   ? $opts['lead_cta_text']   : '' );
     $clean['lead_notify_email']    = sanitize_email( isset( $opts['lead_notify_email'] )    ? $opts['lead_notify_email'] : get_option( 'admin_email' ) );
@@ -376,8 +376,8 @@ function zoeaibot_admin_page() {
     echo '</td></tr>';
 
     echo '<tr><th scope="row">Similarity threshold</th><td>';
-    echo '<input type="number" step="0.01" min="0" max="1" name="zoeaibot_options[similarity_threshold]" value="' . esc_attr( isset( $opts['similarity_threshold'] ) ? $opts['similarity_threshold'] : 0.62 ) . '">';
-    echo '<p class="description">Raise for stricter, more precise matches.</p>';
+    echo '<input type="number" step="0.01" min="0" max="1" name="zoeaibot_options[similarity_threshold]" value="' . esc_attr( isset( $opts['similarity_threshold'] ) ? $opts['similarity_threshold'] : 0.45 ) . '">';
+    echo '<p class="description">0.45 is a good default. Raise towards 0.7 for stricter (fewer but more precise) results. Lower towards 0.2 to always attempt an answer.</p>';
     echo '</td></tr>';
 
     echo '<tr><th scope="row">Max output tokens</th><td>';

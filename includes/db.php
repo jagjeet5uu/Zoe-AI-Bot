@@ -87,7 +87,7 @@ function zoeaibot_install() {
         'answer_model'        => 'gemini-3.1-flash-lite',
         'embed_model'         => 'gemini-embedding-001',
         'top_k'               => 10,
-        'similarity_threshold'=> 0.62,
+        'similarity_threshold'=> 0.45,
         'max_output_tokens'   => 650,
         'lead_cta_text'       => 'Get our Cloud Readiness Checklist + a quick proposal. Share your details and we\'ll send it.',
         'lead_notify_email'   => get_option( 'admin_email' ),

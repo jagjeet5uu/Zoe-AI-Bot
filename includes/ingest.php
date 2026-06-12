@@ -285,7 +285,7 @@ function zoeaibot_cosine_similarity( $a, $a_norm, $b, $b_norm ) {
     return $dot / ( $a_norm * $b_norm );
 }
 
-function zoeaibot_retrieve_context( $query_vec, $query_norm, $top_k, $threshold ) {
+function zoeaibot_retrieve_context( $query_vec, $query_norm, $top_k, $threshold, $page_url = '' ) {
     global $wpdb;
     $t = zoeaibot_tables();
 
@@ -301,13 +301,32 @@ function zoeaibot_retrieve_context( $query_vec, $query_norm, $top_k, $threshold 
         ARRAY_A
     );
 
+    // Normalise the current page URL for comparison
+    $current_path = '';
+    if ( $page_url ) {
+        $parsed = wp_parse_url( $page_url );
+        $current_path = isset( $parsed['path'] ) ? rtrim( $parsed['path'], '/' ) : '';
+    }
+
     $scored_above = array();
     $scored_all   = array();
 
     foreach ( $rows as $r ) {
         $vec = json_decode( $r['embedding'], true );
         if ( ! is_array( $vec ) ) continue;
-        $sim  = zoeaibot_cosine_similarity( $query_vec, $query_norm, $vec, (float) $r['emb_norm'] );
+
+        $sim = zoeaibot_cosine_similarity( $query_vec, $query_norm, $vec, (float) $r['emb_norm'] );
+
+        // Page context boost: add +0.15 to chunks from the visitor's current page
+        // so questions about the current page surface its content first
+        if ( $current_path && $r['url'] ) {
+            $chunk_parsed = wp_parse_url( $r['url'] );
+            $chunk_path   = isset( $chunk_parsed['path'] ) ? rtrim( $chunk_parsed['path'], '/' ) : '';
+            if ( $chunk_path && $chunk_path === $current_path ) {
+                $sim = min( 1.0, $sim + 0.15 );
+            }
+        }
+
         $item = array( 'sim' => $sim, 'url' => $r['url'], 'title' => $r['title'], 'chunk_text' => $r['chunk_text'] );
         $scored_all[] = $item;
         if ( $sim >= $threshold ) $scored_above[] = $item;
