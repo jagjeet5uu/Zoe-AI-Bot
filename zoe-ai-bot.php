@@ -3,7 +3,7 @@
  * Plugin Name: Zoe AI Bot
  * Plugin URI:  https://github.com/zionclouds/zoe-ai-bot
  * Description: AI-powered Q&A chatbot for WordPress. Indexes your site content with RAG (semantic search), answers visitor questions using Google Gemini, and captures leads — with a fast, soft-modern chat widget.
- * Version:     1.0.2
+ * Version:     1.0.3
  * Author:      Zionai
  * Author URI:  https://zionclouds.com
  * License:     GPLv2 or later
@@ -15,7 +15,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'ZOEAIBOT_VERSION',    '1.0.2' );
+define( 'ZOEAIBOT_VERSION',    '1.0.3' );
 define( 'ZOEAIBOT_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ZOEAIBOT_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 
@@ -114,24 +114,8 @@ function zoeaibot_maybe_trigger_first_index( $old_value, $new_value ) {
 add_action( 'zoeaibot_background_index_all', 'zoeaibot_run_background_index_all' );
 
 function zoeaibot_run_background_index_all() {
-    if ( ! function_exists( 'zoeaibot_index_selected_content' ) ) return;
-    if ( function_exists( 'set_time_limit' ) ) @set_time_limit( 300 );
-
-    $result = zoeaibot_index_selected_content();
-    $opts   = get_option( 'zoeaibot_options', array() );
-
-    $dt = new DateTime( 'now', new DateTimeZone( 'Asia/Kolkata' ) );
-    $opts['last_auto_index_run'] = $dt->format( 'Y-m-d H:i:s' ) . ' IST';
-
-    if ( is_wp_error( $result ) ) {
-        $opts['last_auto_index_status']  = 'error';
-        $opts['last_auto_index_message'] = $result->get_error_message();
-    } else {
-        $opts['last_auto_index_status']  = 'ok';
-        $opts['last_auto_index_message'] = 'Auto-indexed: ' . (int) $result['chunks'] . ' chunks from ' . (int) $result['indexed_posts'] . ' pages.';
-    }
-
-    update_option( 'zoeaibot_options', $opts );
+    // Use the new batch queue system instead of indexing everything at once
+    zoeaibot_index_selected_content();
     delete_transient( 'zoeaibot_indexing_in_bg' );
 }
 
@@ -173,20 +157,9 @@ add_action( 'zoeaibot_background_index_post',   'zoeaibot_run_background_index_p
 add_action( 'zoeaibot_background_remove_post',  'zoeaibot_run_background_remove_post' );
 
 function zoeaibot_run_background_index_post( $post_id ) {
-    if ( ! function_exists( 'zoeaibot_index_selected_content' ) ) return;
-
-    // Temporarily override indexed_post_ids to just this one post for the index call
-    $opts     = get_option( 'zoeaibot_options', array() );
-    $saved    = isset( $opts['indexed_post_ids'] ) ? $opts['indexed_post_ids'] : array();
-    $opts['indexed_post_ids'] = array( (int) $post_id );
-    update_option( 'zoeaibot_options', $opts );
-
-    zoeaibot_index_selected_content();
-
-    // Restore the full list
-    $opts = get_option( 'zoeaibot_options', array() );
-    $opts['indexed_post_ids'] = $saved;
-    update_option( 'zoeaibot_options', $opts );
+    if ( function_exists( 'zoeaibot_index_single_post' ) ) {
+        zoeaibot_index_single_post( (int) $post_id );
+    }
 }
 
 function zoeaibot_run_background_remove_post( $post_id ) {

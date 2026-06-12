@@ -100,20 +100,28 @@
             .then(function (d) {
                 if (!d) return;
                 if (progMsg) progMsg.textContent = d.message || "Working…";
-                if (d.total > 0) setBar(Math.round((d.done / d.total) * 100));
+                // Use pct if available, otherwise calculate from done/total
+                var pct = 0;
+                if (d.pct !== undefined) {
+                    pct = d.pct;
+                } else if (d.total > 0) {
+                    pct = Math.round((d.done / d.total) * 100);
+                }
+                setBar(pct);
 
-                if (d.status === "done" || d.status === "error") {
+                if (d.status === "done") {
                     clearInterval(pollTimer);
                     if (spinner) spinner.style.animationPlayState = "paused";
-                    if (d.status === "done") {
-                        setBar(100, "#1a9d54");
-                        setTimeout(function () { window.location.reload(); }, 1200);
-                    } else {
-                        setBar(100, "#d63638");
-                        indexBtn.disabled = false;
-                        indexBtn.textContent = "⚡ Save & Index now";
-                    }
+                    setBar(100, "#1a9d54");
+                    setTimeout(function () { window.location.reload(); }, 1500);
+                } else if (d.status === "error") {
+                    clearInterval(pollTimer);
+                    if (spinner) spinner.style.animationPlayState = "paused";
+                    setBar(pct || 100, "#d63638");
+                    indexBtn.disabled = false;
+                    indexBtn.textContent = "⚡ Save & Index now";
                 }
+                // if status === "running" or "idle", keep polling
             })
             .catch(function () {});
         }
@@ -127,7 +135,6 @@
             if (progBar) progBar.style.background = "#2271b1";
             if (spinner) spinner.style.animationPlayState = "running";
 
-            // Step 1 — save form via standard POST with credentials
             var form = document.getElementById("zoeaibot-page-form");
             if (!form) {
                 if (progMsg) progMsg.textContent = "❌ Form not found.";
@@ -135,15 +142,12 @@
                 return;
             }
 
-            // Use XMLHttpRequest so credentials (cookies) are always sent
             var xhr = new XMLHttpRequest();
             xhr.open("POST", form.action, true);
             xhr.withCredentials = true;
             xhr.onloadend = function () {
-                // Step 2 — fire the indexer regardless of save response
-                indexBtn.textContent = "⏳ Indexing…";
-                if (progMsg) progMsg.textContent = "Starting indexing…";
-                pollTimer = setInterval(pollProgress, 1200);
+                indexBtn.textContent = "⏳ Starting…";
+                if (progMsg) progMsg.textContent = "Queuing pages for background indexing…";
 
                 fetch(api + "/index-async", {
                     method: "POST",
@@ -152,23 +156,20 @@
                 })
                 .then(function (r) { return r.json(); })
                 .then(function (d) {
-                    clearInterval(pollTimer);
-                    if (d.ok) {
-                        if (progMsg) progMsg.textContent = "✅ " + (d.message || "Done!");
-                        setBar(100, "#1a9d54");
-                        if (spinner) spinner.style.animationPlayState = "paused";
-                        setTimeout(function () { window.location.reload(); }, 1200);
-                    } else {
-                        clearInterval(pollTimer);
-                        if (progMsg) progMsg.textContent = "❌ " + (d.message || "Indexing failed.");
+                    if (!d.ok) {
+                        if (progMsg) progMsg.textContent = "❌ " + (d.message || "Failed to start.");
                         setBar(100, "#d63638");
                         if (spinner) spinner.style.animationPlayState = "paused";
                         indexBtn.disabled = false;
                         indexBtn.textContent = "⚡ Save & Index now";
+                        return;
                     }
+                    // Queued successfully — now poll for progress
+                    if (progMsg) progMsg.textContent = d.message || "Indexing in background…";
+                    indexBtn.textContent = "⏳ Indexing…";
+                    pollTimer = setInterval(pollProgress, 2000);
                 })
                 .catch(function () {
-                    clearInterval(pollTimer);
                     if (progMsg) progMsg.textContent = "❌ Network error. Please try again.";
                     setBar(100, "#d63638");
                     if (spinner) spinner.style.animationPlayState = "paused";

@@ -534,15 +534,10 @@ function zoeaibot_rest_feedback( WP_REST_Request $req ) {
 
 /**
  * POST /wp-json/zoeaibot/v1/index-async
- * Triggers indexing in the same request (synchronous but polled by JS).
- * Sets PHP time limit high so large sites don't timeout.
+ * Enqueues all selected posts into the background batch queue and returns
+ * immediately. No timeout risk — actual indexing happens via WP-Cron.
  */
 function zoeaibot_rest_index_async( WP_REST_Request $req ) {
-    if ( function_exists( 'set_time_limit' ) ) {
-        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-        @set_time_limit( 300 );
-    }
-    // Disable output buffering so the response returns after completion
     $result = zoeaibot_index_selected_content();
 
     if ( is_wp_error( $result ) ) {
@@ -553,10 +548,10 @@ function zoeaibot_rest_index_async( WP_REST_Request $req ) {
     }
 
     return new WP_REST_Response( array(
-        'ok'      => true,
-        'chunks'  => $result['chunks'],
-        'posts'   => $result['indexed_posts'],
-        'message' => 'Indexed ' . $result['chunks'] . ' chunks from ' . $result['indexed_posts'] . ' pages.',
+        'ok'         => true,
+        'queued'     => $result['queued'],
+        'batch_size' => $result['batch_size'],
+        'message'    => 'Indexing started — processing ' . $result['queued'] . ' pages in batches of ' . $result['batch_size'] . ' in the background.',
     ), 200 );
 }
 
