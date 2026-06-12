@@ -488,7 +488,7 @@ function zoeaibot_admin_page() {
 })();
 </script>';
 
-    submit_button( 'Save selected pages', 'secondary' );
+    submit_button( 'Save selected pages', 'primary' );
     echo '</form>';
 
     echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
